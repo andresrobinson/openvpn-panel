@@ -9,20 +9,66 @@ const showForm = ref(false)
 const newName = ref('')
 const newUser = ref('')
 const newPass = ref('')
+const error = ref('')
+const creating = ref(false)
 
 onMounted(() => store.fetchUsers())
 
 async function create() {
   if (!newName.value) return
-  await store.createUser({
-    common_name: newName.value,
-    username: newUser.value,
-    password: newPass.value,
-  })
-  newName.value = ''
-  newUser.value = ''
-  newPass.value = ''
-  showForm.value = false
+  error.value = ''
+  creating.value = true
+  try {
+    await store.createUser({
+      common_name: newName.value,
+      username: newUser.value,
+      password: newPass.value,
+    })
+    newName.value = ''
+    newUser.value = ''
+    newPass.value = ''
+    showForm.value = false
+  } catch (e: any) {
+    error.value = e.message || 'create failed'
+  } finally {
+    creating.value = false
+  }
+}
+
+async function downloadOvpn(id: number, name: string) {
+  const token = localStorage.getItem('token')
+  try {
+    const res = await fetch(`/api/vpn/users/${id}/download`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) throw new Error('download failed')
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${name}.ovpn`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+async function toggleUser(id: number, enabled: boolean) {
+  try {
+    await store.toggleUser(id, enabled)
+  } catch (e: any) {
+    error.value = e.message
+  }
+}
+
+async function deleteUser(id: number) {
+  if (!confirm(t('users.delete_confirm'))) return
+  try {
+    await store.deleteUser(id)
+  } catch (e: any) {
+    error.value = e.message
+  }
 }
 </script>
 
@@ -66,11 +112,13 @@ async function create() {
         </div>
         <button
           type="submit"
-          class="px-3 py-1.5 rounded bg-green-600 text-white text-sm hover:bg-green-500 transition-colors"
+          :disabled="creating"
+          class="px-3 py-1.5 rounded bg-green-600 text-white text-sm hover:bg-green-500 disabled:opacity-50 transition-colors"
         >
-          {{ t('users.create') }}
+          {{ creating ? t('users.creating') : t('users.create') }}
         </button>
       </form>
+      <p v-if="error" class="text-red-400 text-xs mt-2">{{ error }}</p>
     </div>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
@@ -107,13 +155,19 @@ async function create() {
             <td class="px-4 py-3 text-slate-400 text-xs">{{ u.created_at }}</td>
             <td class="px-4 py-3 text-right">
               <button
-                @click="store.toggleUser(u.id, !u.enabled)"
+                @click="downloadOvpn(u.id, u.common_name)"
+                class="px-2 py-1 rounded text-xs bg-cyan-700 text-cyan-200 hover:bg-cyan-600 mr-1 transition-colors"
+              >
+                .ovpn
+              </button>
+              <button
+                @click="toggleUser(u.id, !u.enabled)"
                 class="px-2 py-1 rounded text-xs bg-slate-700 text-slate-300 hover:bg-cyan-700 hover:text-white mr-1 transition-colors"
               >
                 {{ u.enabled ? t('users.disable') : t('users.enable') }}
               </button>
               <button
-                @click="store.deleteUser(u.id)"
+                @click="deleteUser(u.id)"
                 class="px-2 py-1 rounded text-xs bg-red-900 text-red-300 hover:bg-red-700 transition-colors"
               >
                 {{ t('users.delete') }}

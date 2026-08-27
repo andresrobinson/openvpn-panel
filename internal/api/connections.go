@@ -17,6 +17,10 @@ type ConnectionsAPI struct {
 func SetupConnectionRoutes(r *gin.RouterGroup, store *db.Store, watcher *monitor.StatusFileWatcher) {
 
 	r.GET("/active", func(c *gin.Context) {
+		if watcher == nil {
+			c.JSON(http.StatusOK, []model.ActiveConnection{})
+			return
+		}
 		clients := watcher.GetClients()
 		c.JSON(http.StatusOK, clients)
 	})
@@ -45,7 +49,10 @@ func SetupConnectionRoutes(r *gin.RouterGroup, store *db.Store, watcher *monitor
 			}
 		}
 
-		active := len(watcher.GetClients())
+		active := 0
+		if watcher != nil {
+			active = len(watcher.GetClients())
+		}
 
 		c.JSON(http.StatusOK, gin.H{
 			"active_connections": active,

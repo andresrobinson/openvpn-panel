@@ -17,9 +17,9 @@ onMounted(async () => {
     connStore.fetchStats(),
   ])
   try {
-    const users = await get('/vpn/users')
+    const users = await get('/vpn/users/')
     totalUsers.value = users.length
-    const certs = await get('/certificates')
+    const certs = await get('/certificates/')
     totalCerts.value = certs.length
   } catch {}
 })

@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/deploy"
+	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
 )
@@ -36,7 +37,7 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		c.JSON(http.StatusOK, st)
 	})
 
-	r.POST("/connect", func(c *gin.Context) {
+	r.POST("/connect", middleware.AuthRequired(), func(c *gin.Context) {
 		var req struct {
 			MgmtAddr     string `json:"mgmt_addr" binding:"required"`
 			StatusFile   string `json:"status_file"`
@@ -92,7 +93,7 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "connected to existing server"})
 	})
 
-	r.POST("/deploy", func(c *gin.Context) {
+	r.POST("/deploy", middleware.AuthRequired(), func(c *gin.Context) {
 		var req struct {
 			ServerHost string `json:"server_host" binding:"required"`
 			ServerPort int    `json:"server_port"`
@@ -187,7 +188,7 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		})
 	})
 
-	r.POST("/reset", func(c *gin.Context) {
+	r.POST("/reset", middleware.AuthRequired(), func(c *gin.Context) {
 		if err := store.SetupReset(); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return

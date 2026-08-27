@@ -10,8 +10,8 @@ const users = ref<any[]>([])
 
 onMounted(async () => {
   const [c, u] = await Promise.all([
-    get('/certificates'),
-    get('/vpn/users'),
+    get('/certificates/'),
+    get('/vpn/users/'),
   ])
   certs.value = c
   users.value = u
@@ -25,7 +25,7 @@ function userName(id: number) {
 async function revoke(id: number) {
   if (!confirm(t('certs.revoke_confirm'))) return
   await post(`/certificates/${id}/revoke`)
-  certs.value = await get('/certificates')
+  certs.value = await get('/certificates/')
 }
 </script>
 

@@ -11,10 +11,30 @@ const user = ref<any>(null)
 const certs = ref<any[]>([])
 
 onMounted(async () => {
-  const data = await get(`/vpn/users/${route.params.id}`)
-  user.value = data.user
-  certs.value = data.certificates
+  try {
+    const data = await get(`/vpn/users/${route.params.id}`)
+    user.value = data.user
+    certs.value = data.certificates
+  } catch {}
 })
+
+async function downloadOvpn() {
+  if (!user.value) return
+  const token = localStorage.getItem('token')
+  try {
+    const res = await fetch(`/api/vpn/users/${user.value.id}/download`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) throw new Error('download failed')
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${user.value.common_name}.ovpn`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch {}
+}
 </script>
 
 <template>
@@ -24,7 +44,15 @@ onMounted(async () => {
     <div v-if="loading" class="text-slate-400">{{ t('user.loading') }}</div>
 
     <template v-if="user">
-      <h1 class="text-xl font-bold mb-6">{{ user.common_name }}</h1>
+      <div class="flex items-center justify-between mb-6">
+        <h1 class="text-xl font-bold">{{ user.common_name }}</h1>
+        <button
+          @click="downloadOvpn"
+          class="px-3 py-1.5 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors"
+        >
+          {{ t('user.download_ovpn') }}
+        </button>
+      </div>
 
       <div class="grid grid-cols-2 gap-4 mb-6">
         <div class="bg-slate-800 rounded-lg border border-slate-700 p-4">
