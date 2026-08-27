@@ -1,0 +1,27 @@
+services:
+  openvpn:
+    image: kylemanna/openvpn:latest
+    container_name: openvpn
+    cap_add:
+      - NET_ADMIN
+    ports:
+      - "1194:1194/udp"
+    volumes:
+      - ./openvpn-data:/etc/openvpn
+    restart: unless-stopped
+
+  panel:
+    build: .
+    container_name: ovpn-panel
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/opt/ovpn-panel/data
+      - ./pki:/opt/ovpn-panel/pki
+      - ./openvpn-data/openvpn-status.log:/var/log/openvpn/status.log:ro
+    environment:
+      JWT_SECRET: "generate-a-strong-secret-here"
+      CA_PASSPHRASE: "ca-key-passphrase"
+    depends_on:
+      - openvpn
+    restart: unless-stopped
