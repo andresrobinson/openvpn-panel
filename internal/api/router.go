@@ -9,7 +9,7 @@ import (
 	"github.com/cptn73m0/openvpn-panel/internal/ws"
 )
 
-func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatcher, hub *ws.Hub, mgmtAddr string) *gin.Engine {
+func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatcher, hub *ws.Hub, mgmtAddr, version string) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -42,7 +42,7 @@ func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatche
 
 		server := api.Group("/server")
 		server.Use(middleware.AuthRequired())
-		SetupServerRoutes(server, store, mgmtAddr)
+		SetupServerRoutes(server, store, mgmtAddr, version)
 
 		logs := api.Group("/logs")
 		logs.Use(middleware.AuthRequired())

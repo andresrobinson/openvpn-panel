@@ -12,7 +12,11 @@ var ErrNotFound = errors.New("not found")
 
 func scanAdmin(rows interface{ Scan(...any) error }) (model.AdminUser, error) {
 	var u model.AdminUser
-	err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.TotpSecret, &u.Role, &u.CreatedAt)
+	var totp sql.NullString
+	err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &totp, &u.Role, &u.CreatedAt)
+	if totp.Valid {
+		u.TotpSecret = totp.String
+	}
 	return u, err
 }
 

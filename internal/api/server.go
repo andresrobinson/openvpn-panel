@@ -9,20 +9,22 @@ import (
 )
 
 type ServerAPI struct {
-	Store    *db.Store
+	Store   *db.Store
 	MgmtAddr string
+	Version string
 }
 
-func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr string) {
-	a := &ServerAPI{Store: store, MgmtAddr: mgmtAddr}
+func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr, version string) {
+	a := &ServerAPI{Store: store, MgmtAddr: mgmtAddr, Version: version}
 
 	r.GET("/info", func(c *gin.Context) {
 		hostname, _ := os.Hostname()
 
 		info := gin.H{
+			"version":  version,
 			"hostname": hostname,
 			"openvpn":  "unknown",
-			"status":   "unknown",
+			"status":   "running",
 		}
 
 		if a.MgmtAddr != "" {

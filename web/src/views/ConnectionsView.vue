@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
-import { useConnectionsStore } from '../stores/connections'
+import { useConnectionsStore } from '../stores/users'
 import { useWebSocket } from '../composables/useWebSocket'
 
 const connStore = useConnectionsStore()

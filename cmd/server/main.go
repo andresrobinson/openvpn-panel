@@ -1,19 +1,25 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/cptn73m0/openvpn-panel/internal/api"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
+	"github.com/cptn73m0/openvpn-panel/internal/service"
 	"github.com/cptn73m0/openvpn-panel/internal/ws"
+	"golang.org/x/crypto/bcrypt"
 )
+
+var Version = "dev"
 
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
@@ -23,7 +29,81 @@ func main() {
 	mgmtAddr := flag.String("mgmt", "127.0.0.1:7505", "openvpn management address")
 	jwtSecret := flag.String("jwt-secret", "", "jwt signing secret")
 	caPass := flag.String("ca-pass", "", "ca key passphrase")
+	webDir := flag.String("web", "web/dist", "frontend dist directory")
+	configPath := flag.String("config", "", "config file path (KEY=VALUE per line)")
+	createAdmin := flag.String("create-admin", "", "create admin user: username:password")
+	serviceMode := flag.String("service", "", "manage windows service: install | remove")
 	flag.Parse()
+
+	cfg := map[string]*string{
+		"addr":      addr,
+		"db":        dbPath,
+		"pki":       pkiDir,
+		"status":    statusFile,
+		"mgmt":      mgmtAddr,
+		"jwt_secret": jwtSecret,
+		"jwt-secret": jwtSecret,
+		"ca_pass":    caPass,
+		"ca-pass":    caPass,
+		"web":        webDir,
+	}
+	loadConfig(*configPath, cfg)
+
+	if *configPath != "" {
+		exe, err := os.Executable()
+		if err == nil {
+			exeDir := filepath.Dir(exe)
+			resolve := func(p *string) {
+				if !filepath.IsAbs(*p) {
+					*p = filepath.Join(exeDir, *p)
+				}
+			}
+			resolve(dbPath)
+			resolve(pkiDir)
+			if *statusFile != "" {
+				resolve(statusFile)
+			}
+		}
+	}
+
+	if *createAdmin != "" {
+		username, password, ok := strings.Cut(*createAdmin, ":")
+		if !ok || username == "" || password == "" {
+			log.Fatal("-create-admin requires username:password")
+		}
+		os.MkdirAll(filepath.Dir(*dbPath), 0700)
+		store, err := db.Open(*dbPath)
+		if err != nil {
+			log.Fatalf("db: %v", err)
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		if err != nil {
+			log.Fatalf("hash: %v", err)
+		}
+		if _, err := store.AdminCreate(username, string(hash)); err != nil {
+			log.Fatalf("create admin: %v", err)
+		}
+		fmt.Println("admin user created:", username)
+		os.Exit(0)
+	}
+
+	switch *serviceMode {
+	case "install":
+		if err := service.Install(*configPath); err != nil {
+			log.Fatalf("install service: %v", err)
+		}
+		fmt.Println("service installed")
+		os.Exit(0)
+	case "remove":
+		if err := service.Remove(); err != nil {
+			log.Fatalf("remove service: %v", err)
+		}
+		fmt.Println("service removed")
+		os.Exit(0)
+	case "":
+	default:
+		log.Fatalf("unknown service mode: %s", *serviceMode)
+	}
 
 	if *jwtSecret == "" {
 		s := os.Getenv("JWT_SECRET")
@@ -48,6 +128,7 @@ func main() {
 	if err := pk.LoadOrCreateCA(*caPass); err != nil {
 		log.Fatalf("pki: %v", err)
 	}
+	fmt.Println("OVPN Panel", Version)
 	fmt.Println("CA loaded/created:", filepath.Join(*pkiDir, "ca.crt"))
 
 	var watcher *monitor.StatusFileWatcher
@@ -60,10 +141,41 @@ func main() {
 	hub := ws.NewHub()
 	go hub.Run()
 
-	r := api.SetupRouter(store, pk, watcher, hub, *mgmtAddr)
+	r := api.SetupRouter(store, pk, watcher, hub, *mgmtAddr, Version)
 	r.GET("/ws", hub.GinHandler)
+	serveWeb(r, *webDir)
 
+	fmt.Println("listening on", *addr)
 	if err := r.Run(*addr); err != nil {
 		log.Fatalf("serve: %v", err)
+	}
+}
+
+func loadConfig(path string, targets map[string]*string) {
+	if path == "" {
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		log.Printf("config: %v", err)
+		return
+	}
+	defer f.Close()
+
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		kv := strings.SplitN(line, "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(kv[0]))
+		val := strings.TrimSpace(kv[1])
+		if t, ok := targets[key]; ok {
+			*t = val
+		}
 	}
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { useConnectionsStore } from '../stores/connections'
+import { useConnectionsStore } from '../stores/users'
 import { useApi } from '../composables/useApi'
 import DashboardWidget from '../components/DashboardWidget.vue'
 

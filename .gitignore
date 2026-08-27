@@ -15,6 +15,10 @@ cmd/auth-verify/auth-verify
 /dist/
 /web/dist/
 
+# Embedded frontend (built by CI, placeholder kept)
+/cmd/server/webdist/*
+!/cmd/server/webdist/placeholder
+
 # Go workspace
 go.work
 go.work.sum

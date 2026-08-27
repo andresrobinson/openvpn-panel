@@ -153,6 +153,47 @@ go vet ./...
 - [ ] Docker Compose
 - [ ] Несколько серверов
 
+## Windows Server
+
+Готовый **setup.exe** установщик для Windows Server собирается автоматически
+в GitHub Actions при каждом пуше (и по `workflow_dispatch` вручную).
+Забрать результат можно из артефактов сборки или из релиза по тегу.
+
+### Что делает установщик
+
+- Копирует `ovpn-panel.exe` (с веб-интерфейсом внутри — один бинарник) и
+  `auth-verify.exe` в `C:\Program Files\OVPN Panel\`
+- Генерирует случайный JWT-секрет и пишет `panel.conf`
+- Регистрирует и запускает **Windows-сервис** `OVPNPanel` (автостарт)
+- Создаёт первую учётную запись администратора прямо в мастере
+- Удаление через «Установку и удаление программ» снимает сервис
+
+### Сборка вручную
+
+```
+# на Windows с Go 1.22+ и Node 20+
+cd web && npm ci && npm run build
+mkdir ..\cmd\server\webdist
+copy web\dist\* ..\cmd\server\webdist\
+cd ..
+go build -o bin\ovpn-panel.exe ./cmd/server
+go build -o bin\auth-verify.exe ./cmd/auth-verify
+# затем скомпилировать install\panel.iss через Inno Setup 6
+```
+
+### Управление сервисом
+
+```
+ovpn-panel.exe -service install -config "C:\Program Files\OVPN Panel\panel.conf"
+ovpn-panel.exe -service remove
+```
+
+### Первый запуск
+
+Откройте `http://localhost:8080` и войдите с учётными данными, которые указали
+при установке. В настройках панели укажите адрес вашего OpenVPN-сервера.
+Для auth-user-pass пропишите в конфиг OpenVPN путь к `auth-verify.exe`.
+
 ## Лицензия
 
 MIT

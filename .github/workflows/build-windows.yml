@@ -1,0 +1,89 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches: [ master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version string for the installer (e.g. 0.2.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Embed frontend into server
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force cmd\server\webdist | Out-Null
+          Copy-Item -Recurse -Force web\dist\* cmd\server\webdist\
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          if ($v -eq '') { $v = "${{ github.ref_name }}" }
+          if ($v -eq '' -or $v -eq 'master') { $v = '0.1.0' }
+          Write-Output "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build binaries
+        shell: pwsh
+        run: |
+          go build -trimpath -ldflags "-s -w -X main.Version=${{ steps.version.outputs.version }}" -o bin\ovpn-panel.exe ./cmd/server
+          go build -trimpath -ldflags "-s -w" -o bin\auth-verify.exe ./cmd/auth-verify
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = (Get-ChildItem "C:\Program Files (x86)\Inno Setup*\ISCC.exe" | Select-Object -First 1).FullName
+          }
+          & $iscc /DMyAppVersion=${{ steps.version.outputs.version }} install\panel.iss
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovpn-panel-windows
+          path: |
+            dist\*.exe
+            bin\*.exe
+
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
