@@ -37,7 +37,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
 
 [Run]
-Filename: "{code:GetPanelUrl}"; Description: "Open panel in the browser"; Flags: nowait postinstall skipifsilent
+Filename: "{code:GetPanelUrl}"; Description: "Open panel in the browser"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallRun]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "-service remove"; Flags: runhidden waituntilterminated

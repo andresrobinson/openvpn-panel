@@ -2,12 +2,15 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/cptn73m0/openvpn-panel/internal/api"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
@@ -30,17 +33,17 @@ func main() {
 	jwtSecret := flag.String("jwt-secret", "", "jwt signing secret")
 	caPass := flag.String("ca-pass", "", "ca key passphrase")
 	webDir := flag.String("web", "web/dist", "frontend dist directory")
-	configPath := flag.String("config", "", "config file path (KEY=VALUE per line)")
+	configPath := flag.String("config", "", "config file path")
 	createAdmin := flag.String("create-admin", "", "create admin user: username:password")
 	serviceMode := flag.String("service", "", "manage windows service: install | remove")
 	flag.Parse()
 
 	cfg := map[string]*string{
-		"addr":      addr,
-		"db":        dbPath,
-		"pki":       pkiDir,
-		"status":    statusFile,
-		"mgmt":      mgmtAddr,
+		"addr":       addr,
+		"db":         dbPath,
+		"pki":        pkiDir,
+		"status":     statusFile,
+		"mgmt":       mgmtAddr,
 		"jwt_secret": jwtSecret,
 		"jwt-secret": jwtSecret,
 		"ca_pass":    caPass,
@@ -50,20 +53,7 @@ func main() {
 	loadConfig(*configPath, cfg)
 
 	if *configPath != "" {
-		exe, err := os.Executable()
-		if err == nil {
-			exeDir := filepath.Dir(exe)
-			resolve := func(p *string) {
-				if !filepath.IsAbs(*p) {
-					*p = filepath.Join(exeDir, *p)
-				}
-			}
-			resolve(dbPath)
-			resolve(pkiDir)
-			if *statusFile != "" {
-				resolve(statusFile)
-			}
-		}
+		resolvePaths(dbPath, pkiDir, statusFile)
 	}
 
 	if *createAdmin != "" {
@@ -103,6 +93,14 @@ func main() {
 	case "":
 	default:
 		log.Fatalf("unknown service mode: %s", *serviceMode)
+	}
+
+	if *configPath == "" && service.IsWindowsService() {
+		if p := service.DiscoverConfigPath(); p != "" {
+			*configPath = p
+			loadConfig(p, cfg)
+			resolvePaths(dbPath, pkiDir, statusFile)
+		}
 	}
 
 	if *jwtSecret == "" {
@@ -145,9 +143,49 @@ func main() {
 	r.GET("/ws", hub.GinHandler)
 	serveWeb(r, *webDir)
 
+	if service.IsWindowsService() {
+		var srv *http.Server
+		service.RunAsService("OVPNPanel",
+			func() error {
+				srv = &http.Server{Addr: *addr, Handler: r}
+				go srv.ListenAndServe()
+				fmt.Println("listening on", *addr)
+				return nil
+			},
+			func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if srv != nil {
+					srv.Shutdown(ctx)
+				}
+				hub.Close()
+				store.Close()
+			},
+		)
+		return
+	}
+
 	fmt.Println("listening on", *addr)
 	if err := r.Run(*addr); err != nil {
 		log.Fatalf("serve: %v", err)
+	}
+}
+
+func resolvePaths(dbPath, pkiDir, statusFile *string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exeDir := filepath.Dir(exe)
+	resolve := func(p *string) {
+		if !filepath.IsAbs(*p) {
+			*p = filepath.Join(exeDir, *p)
+		}
+	}
+	resolve(dbPath)
+	resolve(pkiDir)
+	if *statusFile != "" {
+		resolve(statusFile)
 	}
 }
 

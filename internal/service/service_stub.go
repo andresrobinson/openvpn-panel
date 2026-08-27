@@ -11,3 +11,13 @@ func Install(configPath string) error {
 func Remove() error {
 	return errors.New("windows service management is supported only on Windows")
 }
+
+func IsWindowsService() bool {
+	return false
+}
+
+func DiscoverConfigPath() string {
+	return ""
+}
+
+func RunAsService(serviceName string, start func() error, stop func()) {}

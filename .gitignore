@@ -14,6 +14,7 @@ cmd/auth-verify/auth-verify
 /bin/
 /dist/
 /web/dist/
+/downloaded-artifacts/
 
 # Embedded frontend (built by CI, placeholder kept)
 /cmd/server/webdist/*

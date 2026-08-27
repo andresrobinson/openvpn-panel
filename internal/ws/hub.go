@@ -11,6 +11,7 @@ type Hub struct {
 	register   chan *Client
 	unregister chan *Client
 	broadcast  chan []byte
+	done       chan struct{}
 }
 
 func NewHub() *Hub {
@@ -19,6 +20,7 @@ func NewHub() *Hub {
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		broadcast:  make(chan []byte, 256),
+		done:       make(chan struct{}),
 	}
 }
 
@@ -41,8 +43,14 @@ func (h *Hub) Run() {
 					close(client.send)
 				}
 			}
+		case <-h.done:
+			return
 		}
 	}
+}
+
+func (h *Hub) Close() {
+	close(h.done)
 }
 
 func (h *Hub) Broadcast(message []byte) {
