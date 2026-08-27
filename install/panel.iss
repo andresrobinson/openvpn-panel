@@ -47,14 +47,14 @@ var
   PortPage: TInputQueryWizardPage;
   AdminPage: TInputQueryWizardPage;
 
-function GetRandomSecret(Length: Integer): string;
+function GetRandomSecret(Len: Integer): string;
 var
   Chars: string;
   i: Integer;
 begin
   Chars := 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  SetLength(Result, Length);
-  for i := 1 to Length do
+  SetLength(Result, Len);
+  for i := 1 to Len do
     Result[i] := Chars[Random(Length(Chars)) + 1];
 end;
 
@@ -83,7 +83,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  AppDir, Secret, Port, ConfContent, AdminCmd, ResultCode: string;
+  AppDir, Secret, Port, ConfContent, AdminCmd: string;
+  ResultCode: Integer;
   Ok: Boolean;
 begin
   if CurStep = ssPostInstall then
