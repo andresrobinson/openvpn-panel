@@ -13,6 +13,7 @@ type Config struct {
 	CaCertPEM  string
 	ServerCert string
 	ServerKey  string
+	OpenVPNExe string
 }
 
 func Deploy(cfg Config, log *LogBuffer) error {

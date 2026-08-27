@@ -10,8 +10,13 @@ import (
 	"strings"
 )
 
+const (
+	ServiceName = "OVPNPanelServer"
+	ConfigSub   = "OVPN Panel\\server"
+)
+
 type Config struct {
-	ConfigDir  string // where to write server.ovpn, ca.crt, server.crt, server.key
+	ConfigDir  string
 	ServerHost string
 	ServerPort int
 	Protocol   string
@@ -19,24 +24,27 @@ type Config struct {
 	CaCertPEM  string
 	ServerCert string
 	ServerKey  string
+	OpenVPNExe string
 }
 
 func Deploy(cfg Config, log *LogBuffer) error {
 	log.Add("=== OVPN Panel Deploy ===")
 
-	openvpnDir, err := detectOpenVPN(log)
+	openvpnExe, err := detectOpenVPN(log)
 	if err != nil {
 		return err
 	}
-	log.Add("OpenVPN found at: %s", openvpnDir)
+	cfg.OpenVPNExe = openvpnExe
+	log.Add("OpenVPN binary: %s", openvpnExe)
 
+	programData := os.Getenv("ProgramData")
+	if programData == "" {
+		programData = "C:\\ProgramData"
+	}
 	if cfg.ConfigDir == "" {
-		cfg.ConfigDir = filepath.Join(openvpnDir, "config")
+		cfg.ConfigDir = filepath.Join(programData, ConfigSub)
 	}
 	log.Add("Config directory: %s", cfg.ConfigDir)
-
-	configPath := filepath.Join(cfg.ConfigDir, "server.ovpn")
-	log.Add("Writing config: %s", configPath)
 
 	os.MkdirAll(cfg.ConfigDir, 0755)
 
@@ -52,16 +60,17 @@ func Deploy(cfg Config, log *LogBuffer) error {
 	os.WriteFile(keyPath, []byte(cfg.ServerKey), 0600)
 	log.Add("Server key written: %s", keyPath)
 
-	config := buildConfig(cfg, configPath)
+	configPath := filepath.Join(cfg.ConfigDir, "server.ovpn")
+	config := buildConfig(cfg)
 	os.WriteFile(configPath, []byte(config), 0644)
-	log.Add("Config written to: %s", configPath)
+	log.Add("Config written: %s", configPath)
 
-	installResult := installService(log, configPath)
+	installResult := installService(log, cfg.OpenVPNExe, configPath)
 	if installResult != "" {
 		log.Add("Service install: %s", installResult)
 	}
 
-	fwResult := openFirewall(log)
+	fwResult := openFirewall(log, cfg.ServerPort, cfg.Protocol)
 	if fwResult != "" {
 		log.Add("Firewall: %s", fwResult)
 	}
@@ -85,7 +94,7 @@ func detectOpenVPN(log *LogBuffer) (string, error) {
 
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
-			return filepath.Dir(filepath.Dir(p)), nil
+			return p, nil
 		}
 	}
 
@@ -99,25 +108,21 @@ func detectOpenVPN(log *LogBuffer) (string, error) {
 
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
-			return filepath.Dir(filepath.Dir(p)), nil
+			return p, nil
 		}
 	}
 
 	return "", fmt.Errorf("OpenVPN installed but binary not found")
 }
 
-func buildConfig(cfg Config, configPath string) string {
-	rel := func(name string) string {
-		return filepath.Base(name)
-	}
-
+func buildConfig(cfg Config) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("port %d\n", cfg.ServerPort))
 	b.WriteString(fmt.Sprintf("proto %s\n", cfg.Protocol))
 	b.WriteString("dev tun\n")
-	b.WriteString(fmt.Sprintf("ca %s\n", rel(cfg.ConfigDir+"/ca.crt")))
-	b.WriteString(fmt.Sprintf("cert %s\n", rel(cfg.ConfigDir+"/server.crt")))
-	b.WriteString(fmt.Sprintf("key %s\n", rel(cfg.ConfigDir+"/server.key")))
+	b.WriteString(fmt.Sprintf("ca \"%s\\ca.crt\"\n", cfg.ConfigDir))
+	b.WriteString(fmt.Sprintf("cert \"%s\\server.crt\"\n", cfg.ConfigDir))
+	b.WriteString(fmt.Sprintf("key \"%s\\server.key\"\n", cfg.ConfigDir))
 	b.WriteString("dh none\n")
 	b.WriteString("server 10.8.0.0 255.255.255.0\n")
 	b.WriteString("ifconfig-pool-persist ipp.txt\n")
@@ -138,7 +143,7 @@ func buildConfig(cfg Config, configPath string) string {
 	b.WriteString("data-ciphers AES-256-GCM:AES-128-GCM\n")
 	b.WriteString("persist-key\n")
 	b.WriteString("persist-tun\n")
-	b.WriteString("status openvpn-status.log\n")
+	b.WriteString(fmt.Sprintf("status \"%s\\openvpn-status.log\"\n", cfg.ConfigDir))
 	b.WriteString("status-version 3\n")
 	b.WriteString("verb 3\n")
 	b.WriteString("explicit-exit-notify 1\n")
@@ -147,23 +152,38 @@ func buildConfig(cfg Config, configPath string) string {
 	return b.String()
 }
 
-func installService(log *LogBuffer, configPath string) string {
-	cmd := exec.Command("sc", "create", "OpenVPNService", fmt.Sprintf("binPath=\"%s\"", configPath), "start=auto")
+func installService(log *LogBuffer, openvpnExe, configPath string) string {
+	stopService := exec.Command("sc", "stop", ServiceName)
+	stopService.Run()
+
+	deleteService := exec.Command("sc", "delete", ServiceName)
+	deleteService.Run()
+
+	binPath := fmt.Sprintf("\"%s\" --config \"%s\"", openvpnExe, configPath)
+	cmd := exec.Command("sc", "create", ServiceName,
+		fmt.Sprintf("binPath=%s", binPath),
+		"start=auto",
+		"DisplayName=OVPN Panel Server",
+		"type=own",
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		if strings.Contains(string(out), "already exists") ||
-			strings.Contains(string(out), "SERVICE_EXISTS") {
-			return "service already exists"
-		}
 		return fmt.Sprintf("sc create: %v - %s", err, string(out))
 	}
 	return "service created"
 }
 
-func openFirewall(log *LogBuffer) string {
+func openFirewall(log *LogBuffer, port int, protocol string) string {
+	if protocol == "" {
+		protocol = "udp"
+	}
+	ruleName := fmt.Sprintf("OVPN Panel Server (%s/%d)", protocol, port)
+
 	cmd := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
-		"name=OVPN Panel", "dir=in", "action=allow", "protocol=udp",
-		"localport=1194", "profile=any", "description=OpenVPN server port")
+		"name="+ruleName, "dir=in", "action=allow",
+		fmt.Sprintf("protocol=%s", protocol),
+		fmt.Sprintf("localport=%d", port),
+		"profile=any", "description=OpenVPN server deployed by OVPN Panel")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if strings.Contains(string(out), "already exists") {
@@ -175,7 +195,7 @@ func openFirewall(log *LogBuffer) string {
 }
 
 func startService(log *LogBuffer) string {
-	cmd := exec.Command("sc", "start", "OpenVPNService")
+	cmd := exec.Command("sc", "start", ServiceName)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if strings.Contains(string(out), "already running") ||
