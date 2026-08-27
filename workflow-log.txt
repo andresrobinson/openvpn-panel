@@ -1,8 +1,0 @@
-﻿gh : failed to get job: HTTP 404: Not Found (https://api.github.com/repos/cptn73m0/openvpn-panel/actions/jobs/build-win
-dows)
-строка:1 знак:61
-+ ... rlJ4gNVht"; gh run view 33045973231 --log --job build-windows 2>&1 |  ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (failed to get j.../build-windows):String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
