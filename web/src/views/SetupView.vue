@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSetupStore } from '../stores/setup'
 import { useI18n } from '../composables/useI18n'
@@ -8,8 +8,7 @@ const router = useRouter()
 const setup = useSetupStore()
 const { t } = useI18n()
 
-const step = ref<'choose' | 'connect' | 'deploy' | 'result'>('choose')
-const result = ref<any>(null)
+const step = ref<'choose' | 'connect' | 'deploy' | 'deploying' | 'deploy-done' | 'connect-result'>('choose')
 const error = ref('')
 
 const connMgmtAddr = ref('127.0.0.1:7505')
@@ -26,6 +25,12 @@ const depServerPort = ref(1194)
 const depProtocol = ref('udp')
 const depDns = ref('8.8.8.8, 1.1.1.1')
 
+let pollTimer: number | null = null
+
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer)
+})
+
 async function pickConnect() {
   step.value = 'connect'
 }
@@ -37,7 +42,7 @@ async function pickDeploy() {
 async function submitConnect() {
   error.value = ''
   try {
-    result.value = await setup.connect({
+    await setup.connect({
       mgmt_addr: connMgmtAddr.value,
       status_file: connStatusFile.value || undefined,
       server_host: connServerHost.value || undefined,
@@ -47,7 +52,7 @@ async function submitConnect() {
       ca_key_pem: connCaKey.value || undefined,
       ca_passphrase: connCaPass.value || undefined,
     })
-    step.value = 'result'
+    step.value = 'connect-result'
   } catch (e: any) {
     error.value = e.message
   }
@@ -60,19 +65,36 @@ async function submitDeploy() {
     return
   }
   try {
-    result.value = await setup.deploy({
+    await setup.deploy({
       server_host: depServerHost.value,
       server_port: depServerPort.value,
       protocol: depProtocol.value,
       dns_servers: depDns.value,
     })
-    step.value = 'result'
+    step.value = 'deploying'
+    startPolling()
   } catch (e: any) {
     error.value = e.message
   }
 }
 
+function startPolling() {
+  pollTimer = window.setInterval(async () => {
+    const data = await setup.pollLogs(setup.deployLogs.length)
+    if (data.done) {
+      if (pollTimer) clearInterval(pollTimer)
+      if (data.error) {
+        error.value = data.error
+      }
+      setup.finished = true
+      setup.mode = 'deploy'
+      step.value = 'deploy-done'
+    }
+  }, 1000)
+}
+
 function goToDashboard() {
+  if (pollTimer) clearInterval(pollTimer)
   router.push('/')
 }
 </script>
@@ -215,11 +237,37 @@ function goToDashboard() {
         </div>
       </div>
 
-      <div v-if="step === 'result'" class="bg-slate-800 rounded-xl border border-slate-700 p-8 text-center">
+      <div v-if="step === 'deploying'" class="bg-slate-800 rounded-xl border border-slate-700 p-8">
+        <h2 class="text-xl font-bold text-white mb-4">{{ t('setup.deploy_title') }}</h2>
+        <div class="bg-slate-900 rounded-lg p-4 font-mono text-xs h-64 overflow-auto mb-4">
+          <div v-for="(line, i) in setup.deployLogs" :key="i" class="py-0.5 text-green-400">
+            &gt; {{ line }}
+          </div>
+          <div v-if="!setup.deployLogs.length" class="text-slate-500">Preparing...</div>
+        </div>
+        <div class="flex items-center gap-2 text-sm text-slate-400">
+          <span class="w-2 h-2 rounded-full bg-cyan-500 animate-pulse" />
+          {{ t('setup.deploying') }}
+        </div>
+      </div>
+
+      <div v-if="step === 'deploy-done'" class="bg-slate-800 rounded-xl border border-slate-700 p-8 text-center">
         <div class="text-5xl mb-4">✅</div>
         <h2 class="text-xl font-bold text-white mb-2">{{ t('setup.done_title') }}</h2>
         <p class="text-slate-400 mb-6">{{ t('setup.done_desc') }}</p>
+        <div v-if="setup.deployLogs.length" class="bg-slate-900 rounded-lg p-4 font-mono text-xs h-40 overflow-auto mb-6 text-left">
+          <div v-for="(line, i) in setup.deployLogs" :key="i" class="py-0.5 text-green-400">&gt; {{ line }}</div>
+        </div>
+        <button @click="goToDashboard"
+          class="px-6 py-3 rounded bg-cyan-600 text-white font-medium hover:bg-cyan-500 transition-colors">
+          {{ t('setup.go_dashboard') }}
+        </button>
+      </div>
 
+      <div v-if="step === 'connect-result'" class="bg-slate-800 rounded-xl border border-slate-700 p-8 text-center">
+        <div class="text-5xl mb-4">✅</div>
+        <h2 class="text-xl font-bold text-white mb-2">{{ t('setup.done_title') }}</h2>
+        <p class="text-slate-400 mb-6">{{ t('setup.done_desc') }}</p>
         <button @click="goToDashboard"
           class="px-6 py-3 rounded bg-cyan-600 text-white font-medium hover:bg-cyan-500 transition-colors">
           {{ t('setup.go_dashboard') }}

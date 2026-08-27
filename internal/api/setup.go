@@ -3,18 +3,25 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
+	"github.com/cptn73m0/openvpn-panel/internal/deploy"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
 )
 
 type SetupAPI struct {
-	Store    *db.Store
-	PKI      *pki.PKI
-	Watcher  *monitor.StatusFileWatcher
+	Store   *db.Store
+	PKI     *pki.PKI
+	Watcher *monitor.StatusFileWatcher
 	MgmtAddr string
+
+	mu       sync.Mutex
+	deployLog *deploy.LogBuffer
+	deployErr error
+	deployDone bool
 }
 
 func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatcher, mgmtAddr string) {
@@ -31,14 +38,14 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 
 	r.POST("/connect", func(c *gin.Context) {
 		var req struct {
-			MgmtAddr      string `json:"mgmt_addr" binding:"required"`
-			StatusFile    string `json:"status_file"`
-			ServerHost    string `json:"server_host"`
-			ServerPort    int    `json:"server_port"`
-			Protocol      string `json:"protocol"`
-			CaCertPEM     string `json:"ca_cert_pem"`
-			CaKeyPEM      string `json:"ca_key_pem"`
-			CaPassphrase  string `json:"ca_passphrase"`
+			MgmtAddr     string `json:"mgmt_addr" binding:"required"`
+			StatusFile   string `json:"status_file"`
+			ServerHost   string `json:"server_host"`
+			ServerPort   int    `json:"server_port"`
+			Protocol     string `json:"protocol"`
+			CaCertPEM    string `json:"ca_cert_pem"`
+			CaKeyPEM     string `json:"ca_key_pem"`
+			CaPassphrase string `json:"ca_passphrase"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "mgmt_addr is required"})
@@ -87,10 +94,10 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 
 	r.POST("/deploy", func(c *gin.Context) {
 		var req struct {
-			ServerHost   string `json:"server_host" binding:"required"`
-			ServerPort   int    `json:"server_port"`
-			Protocol     string `json:"protocol"`
-			DnsServers   string `json:"dns_servers"`
+			ServerHost string `json:"server_host" binding:"required"`
+			ServerPort int    `json:"server_port"`
+			Protocol   string `json:"protocol"`
+			DnsServers string `json:"dns_servers"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "server_host is required"})
@@ -103,47 +110,12 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 			req.Protocol = "udp"
 		}
 
-		serverCN := req.ServerHost
-		certPEM, keyPEM, serialHex, expiresAt, err := a.PKI.GenerateServerCert(serverCN)
+		caPEM := a.PKI.CACertPEM()
+		certPEM, keyPEM, _, _, err := a.PKI.GenerateServerCert(req.ServerHost)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("generate server cert: %v", err)})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("generate cert: %v", err)})
 			return
 		}
-
-		caPEM := a.PKI.CACertPEM()
-
-		config := fmt.Sprintf(`port %d
-proto %s
-dev tun
-ca ca.crt
-cert server.crt
-key server.key
-dh none
-server 10.8.0.0 255.255.255.0
-ifconfig-pool-persist ipp.txt
-push "route 0.0.0.0 0.0.0.0"
-push "redirect-gateway def1"
-`, req.ServerPort, req.Protocol)
-
-		if req.DnsServers != "" {
-			for _, dns := range splitComma(req.DnsServers) {
-				config += fmt.Sprintf(`push "dhcp-option DNS %s"`+"\n", dns)
-			}
-		}
-
-		config += `keepalive 10 120
-cipher AES-256-GCM
-data-ciphers AES-256-GCM:AES-128-GCM
-user nobody
-group nogroup
-persist-key
-persist-tun
-status openvpn-status.log
-status-version 3
-verb 3
-explicit-exit-notify 1
-management 127.0.0.1 7505
-`
 
 		store.SettingsSet("server_host", req.ServerHost)
 		store.SettingsSet("server_port", fmt.Sprintf("%d", req.ServerPort))
@@ -153,25 +125,65 @@ management 127.0.0.1 7505
 			store.SettingsSet("dns_servers", req.DnsServers)
 		}
 
-		if err := store.SetupSetFinished("deploy", map[string]any{
-			"server_host": req.ServerHost,
-			"server_port": req.ServerPort,
-			"protocol":    req.Protocol,
-			"dns_servers": req.DnsServers,
-		}); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		logBuf := deploy.NewLogBuffer()
+		a.mu.Lock()
+		a.deployLog = logBuf
+		a.deployErr = nil
+		a.deployDone = false
+		a.mu.Unlock()
+
+		go func() {
+			err := deploy.Deploy(deploy.Config{
+				ServerHost: req.ServerHost,
+				ServerPort: req.ServerPort,
+				Protocol:   req.Protocol,
+				DnsServers: req.DnsServers,
+				CaCertPEM:  string(caPEM),
+				ServerCert: string(certPEM),
+				ServerKey:  string(keyPEM),
+			}, logBuf)
+
+			a.mu.Lock()
+			a.deployErr = err
+			a.deployDone = true
+			a.mu.Unlock()
+
+			if err == nil {
+				a.Store.SetupSetFinished("deploy", map[string]any{
+					"server_host": req.ServerHost,
+					"server_port": req.ServerPort,
+					"protocol":    req.Protocol,
+					"dns_servers": req.DnsServers,
+				})
+			}
+		}()
+
+		c.JSON(http.StatusOK, gin.H{
+			"status": "deploying",
+		})
+	})
+
+	r.GET("/deploy/logs", func(c *gin.Context) {
+		since := 0
+		fmt.Sscanf(c.Query("since"), "%d", &since)
+
+		a.mu.Lock()
+		logBuf := a.deployLog
+		done := a.deployDone
+		deployErr := a.deployErr
+		a.mu.Unlock()
+
+		if logBuf == nil {
+			c.JSON(http.StatusOK, gin.H{"lines": []string{}, "total": 0, "done": false})
 			return
 		}
 
+		lines, total := logBuf.Lines(since)
 		c.JSON(http.StatusOK, gin.H{
-			"status":     "ok",
-			"message":    "server config generated",
-			"config":     config,
-			"ca_cert":    string(caPEM),
-			"server_cert": string(certPEM),
-			"server_key": string(keyPEM),
-			"serial_hex": serialHex,
-			"expires_at": expiresAt,
+			"lines": lines,
+			"total": total,
+			"done":  done,
+			"error": errStr(deployErr),
 		})
 	})
 
@@ -184,19 +196,9 @@ management 127.0.0.1 7505
 	})
 }
 
-func splitComma(s string) []string {
-	var out []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == ',' {
-			if i > start {
-				out = append(out, s[start:i])
-			}
-			start = i + 1
-		}
+func errStr(err error) string {
+	if err == nil {
+		return ""
 	}
-	if start < len(s) {
-		out = append(out, s[start:])
-	}
-	return out
+	return err.Error()
 }

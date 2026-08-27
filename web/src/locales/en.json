@@ -141,6 +141,7 @@
   "setup.connect_btn": "Connect",
   "setup.deploy_btn": "Deploy",
   "setup.saving": "Saving...",
+  "setup.deploying": "Deploying...",
   "setup.done_title": "Setup Complete!",
   "setup.done_desc": "The panel is ready. You can now manage users, certificates, and monitor connections.",
   "setup.go_dashboard": "Go to Dashboard",
