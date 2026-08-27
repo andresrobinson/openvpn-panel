@@ -7,11 +7,13 @@ const API_BASE = '/api'
 async function apiFetch(path: string, opts: RequestInit = {}) {
   const auth = useAuthStore()
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     ...(opts.headers as Record<string, string> || {}),
   }
   if (auth.token) {
     headers['Authorization'] = `Bearer ${auth.token}`
+  }
+  if (opts.body) {
+    headers['Content-Type'] = 'application/json'
   }
   const res = await fetch(`${API_BASE}${path}`, { ...opts, headers })
   if (!res.ok) throw new Error(`API error: ${res.status}`)
@@ -25,14 +27,14 @@ export const useUsersStore = defineStore('users', () => {
   async function fetchUsers() {
     loading.value = true
     try {
-      users.value = await apiFetch('/vpn/users')
+      users.value = await apiFetch('/vpn/users/')
     } finally {
       loading.value = false
     }
   }
 
   async function createUser(data: any) {
-    const res = await apiFetch('/vpn/users', {
+    const res = await apiFetch('/vpn/users/', {
       method: 'POST',
       body: JSON.stringify(data),
     })

@@ -12,12 +12,12 @@ const newPass = ref('')
 onMounted(() => fetchAdmins())
 
 async function fetchAdmins() {
-  admins.value = await get('/admin/users')
+  admins.value = await get('/admin/users/')
 }
 
 async function add() {
   if (!newAdmin.value || !newPass.value) return
-  await post('/admin/users', { username: newAdmin.value, password: newPass.value })
+  await post('/admin/users/', { username: newAdmin.value, password: newPass.value })
   newAdmin.value = ''
   newPass.value = ''
   await fetchAdmins()

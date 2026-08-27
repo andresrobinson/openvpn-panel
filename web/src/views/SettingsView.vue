@@ -8,11 +8,11 @@ const { t } = useI18n()
 const settings = ref<Record<string, string>>({})
 
 onMounted(async () => {
-  settings.value = await get('/settings')
+  settings.value = await get('/settings/')
 })
 
 async function save() {
-  await put('/settings', settings.value)
+  await put('/settings/', settings.value)
 }
 </script>
 
