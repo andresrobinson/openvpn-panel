@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { useSetupStore } from '../stores/setup'
 
 const routes = [
   {
@@ -8,64 +9,69 @@ const routes = [
     component: () => import('../views/LoginView.vue'),
   },
   {
+    path: '/setup',
+    name: 'Setup',
+    component: () => import('../views/SetupView.vue'),
+  },
+  {
     path: '/',
     name: 'Dashboard',
     component: () => import('../views/DashboardView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/users',
     name: 'Users',
     component: () => import('../views/UsersView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/users/:id',
     name: 'UserDetail',
     component: () => import('../views/UserDetailView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/certificates',
     name: 'Certificates',
     component: () => import('../views/CertificatesView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/connections',
     name: 'Connections',
     component: () => import('../views/ConnectionsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/connections/history',
     name: 'ConnectionHistory',
     component: () => import('../views/ConnectionHistoryView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/server',
     name: 'Server',
     component: () => import('../views/ServerView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/logs',
     name: 'Logs',
     component: () => import('../views/LogsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/settings',
     name: 'Settings',
     component: () => import('../views/SettingsView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('../views/AdminUsersView.vue'),
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresSetup: true },
   },
   {
     path: '/:pathMatch(.*)*',
@@ -78,13 +84,23 @@ const router = createRouter({
   routes,
 })
 
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   const auth = useAuthStore()
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     next('/login')
-  } else {
-    next()
+    return
   }
+
+  if (to.meta.requiresSetup) {
+    const setup = useSetupStore()
+    await setup.checkStatus()
+    if (!setup.finished) {
+      next('/setup')
+      return
+    }
+  }
+
+  next()
 })
 
 export default router

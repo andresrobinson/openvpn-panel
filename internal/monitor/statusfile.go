@@ -105,6 +105,12 @@ func (w *StatusFileWatcher) GetClients() []model.ActiveConnection {
 	return out
 }
 
+func (w *StatusFileWatcher) SetPath(path string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.path = path
+}
+
 func (w *StatusFileWatcher) GetVersion() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()

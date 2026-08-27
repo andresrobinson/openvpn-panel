@@ -20,6 +20,9 @@ func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatche
 		auth := api.Group("/auth")
 		SetupAuthRoutes(auth, store)
 
+		setup := api.Group("/setup")
+		SetupSetupRoutes(setup, store, pk, watcher, mgmtAddr)
+
 		admin := api.Group("/admin/users")
 		admin.Use(middleware.AuthRequired())
 		SetupAdminUserRoutes(admin, store)
