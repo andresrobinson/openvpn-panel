@@ -2,10 +2,12 @@
 import { ref, onMounted } from 'vue'
 import { useConnectionsStore } from '../stores/users'
 import { useApi } from '../composables/useApi'
+import { useI18n } from '../composables/useI18n'
 import DashboardWidget from '../components/DashboardWidget.vue'
 
 const connStore = useConnectionsStore()
 const { get } = useApi()
+const { t } = useI18n()
 const totalUsers = ref(0)
 const totalCerts = ref(0)
 
@@ -25,22 +27,22 @@ onMounted(async () => {
 
 <template>
   <div>
-    <h1 class="text-xl font-bold mb-6">Dashboard</h1>
+    <h1 class="text-xl font-bold mb-6">{{ t('dashboard.title') }}</h1>
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-      <DashboardWidget title="Active Connections" :value="String(connStore.stats.active_connections)" />
-      <DashboardWidget title="Total Connections" :value="String(connStore.stats.total_connections)" />
-      <DashboardWidget title="VPN Users" :value="String(totalUsers)" />
-      <DashboardWidget title="Certificates" :value="String(totalCerts)" />
+      <DashboardWidget :title="t('dashboard.active_connections')" :value="String(connStore.stats.active_connections)" />
+      <DashboardWidget :title="t('dashboard.total_connections')" :value="String(connStore.stats.total_connections)" />
+      <DashboardWidget :title="t('dashboard.vpn_users')" :value="String(totalUsers)" />
+      <DashboardWidget :title="t('dashboard.certificates')" :value="String(totalCerts)" />
     </div>
 
     <div class="grid grid-cols-2 gap-4 mb-8">
-      <DashboardWidget title="Traffic In" :value="connStore.stats.traffic_in_human" />
-      <DashboardWidget title="Traffic Out" :value="connStore.stats.traffic_out_human" />
+      <DashboardWidget :title="t('dashboard.traffic_in')" :value="connStore.stats.traffic_in_human" />
+      <DashboardWidget :title="t('dashboard.traffic_out')" :value="connStore.stats.traffic_out_human" />
     </div>
 
     <div v-if="connStore.active.length" class="bg-slate-800 rounded-lg border border-slate-700 p-4">
-      <h2 class="text-sm font-semibold text-slate-300 mb-3">Currently Connected</h2>
+      <h2 class="text-sm font-semibold text-slate-300 mb-3">{{ t('dashboard.currently_connected') }}</h2>
       <div class="space-y-2">
         <div
           v-for="c in connStore.active"

@@ -310,3 +310,60 @@ func CAKeyEncrypt(key crypto.PrivateKey, passphrase string) ([]byte, error) {
 	}
 	return pem.EncodeToMemory(encBlock), nil
 }
+
+func ParsePrivateKeyPEM(pemData []byte, passphrase string) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode(pemData)
+	if block == nil {
+		return nil, fmt.Errorf("decode pem")
+	}
+	keyBytes := block.Bytes
+	if x509.IsEncryptedPEMBlock(block) {
+		dec, err := x509.DecryptPEMBlock(block, []byte(passphrase))
+		if err != nil {
+			return nil, fmt.Errorf("decrypt key: %w", err)
+		}
+		keyBytes = dec
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(keyBytes); err == nil {
+		return key, nil
+	}
+	if key, err := x509.ParsePKCS8PrivateKey(keyBytes); err == nil {
+		if rsaKey, ok := key.(*rsa.PrivateKey); ok {
+			return rsaKey, nil
+		}
+		return nil, fmt.Errorf("key is not RSA")
+	}
+	return nil, fmt.Errorf("parse private key: unsupported format")
+}
+
+func (p *PKI) ImportCA(certPEM, keyPEM []byte, passphrase string) error {
+	key, err := ParsePrivateKeyPEM(keyPEM, passphrase)
+	if err != nil {
+		return fmt.Errorf("import ca key: %w", err)
+	}
+	block, _ := pem.Decode(certPEM)
+	if block == nil {
+		return fmt.Errorf("decode ca cert pem")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("parse ca cert: %w", err)
+	}
+
+	backup := filepath.Join(p.BaseDir, "ca.crt.bak")
+	os.WriteFile(backup, p.CACertPEM(), 0644)
+	backupKey := filepath.Join(p.BaseDir, "ca.key.bak")
+	keyBytes := x509.MarshalPKCS1PrivateKey(p.CAKey)
+	os.WriteFile(backupKey, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: keyBytes}), 0600)
+
+	if err := os.WriteFile(filepath.Join(p.BaseDir, "ca.crt"), certPEM, 0644); err != nil {
+		return fmt.Errorf("write ca.crt: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(p.BaseDir, "ca.key"), keyPEM, 0600); err != nil {
+		return fmt.Errorf("write ca.key: %w", err)
+	}
+
+	p.CAKey = key
+	p.CACert = cert
+	return nil
+}

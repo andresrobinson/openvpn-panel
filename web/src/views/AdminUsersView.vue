@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
+import { useI18n } from '../composables/useI18n'
 
 const { get, post, del } = useApi()
+const { t } = useI18n()
 const admins = ref<any[]>([])
 const newAdmin = ref('')
 const newPass = ref('')
@@ -22,7 +24,7 @@ async function add() {
 }
 
 async function remove(id: number) {
-  if (!confirm('Delete this admin?')) return
+  if (!confirm(t('admins.delete_confirm'))) return
   await del(`/admin/users/${id}`)
   await fetchAdmins()
 }
@@ -30,7 +32,7 @@ async function remove(id: number) {
 
 <template>
   <div>
-    <h1 class="text-xl font-bold mb-6">Admin Users</h1>
+    <h1 class="text-xl font-bold mb-6">{{ t('admins.title') }}</h1>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 p-4 mb-6 max-w-md">
       <form @submit.prevent="add" class="flex gap-2">
@@ -39,7 +41,7 @@ async function remove(id: number) {
             v-model="newAdmin"
             type="text"
             class="w-full px-3 py-1.5 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
-            placeholder="Username"
+            :placeholder="t('admins.username')"
           />
         </div>
         <div class="flex-1">
@@ -47,14 +49,14 @@ async function remove(id: number) {
             v-model="newPass"
             type="password"
             class="w-full px-3 py-1.5 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
-            placeholder="Password"
+            :placeholder="t('admins.password')"
           />
         </div>
         <button
           type="submit"
           class="px-3 py-1.5 rounded bg-green-600 text-white text-sm hover:bg-green-500 transition-colors"
         >
-          Add
+          {{ t('admins.add') }}
         </button>
       </form>
     </div>
@@ -63,11 +65,11 @@ async function remove(id: number) {
       <table class="w-full text-sm">
         <thead class="bg-slate-900">
           <tr>
-            <th class="text-left px-4 py-3 text-slate-400">ID</th>
-            <th class="text-left px-4 py-3 text-slate-400">Username</th>
-            <th class="text-left px-4 py-3 text-slate-400">Role</th>
-            <th class="text-left px-4 py-3 text-slate-400">Created</th>
-            <th class="text-right px-4 py-3 text-slate-400">Actions</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('admins.id') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('admins.username') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('admins.role') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('admins.created') }}</th>
+            <th class="text-right px-4 py-3 text-slate-400">{{ t('admins.actions') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -81,7 +83,7 @@ async function remove(id: number) {
                 @click="remove(a.id)"
                 class="px-2 py-1 rounded text-xs bg-red-900 text-red-300 hover:bg-red-700 transition-colors"
               >
-                Delete
+                {{ t('admins.delete') }}
               </button>
             </td>
           </tr>

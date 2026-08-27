@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
+import { useI18n } from '../composables/useI18n'
 
 const { get, post } = useApi()
+const { t } = useI18n()
 const certs = ref<any[]>([])
 const users = ref<any[]>([])
 
@@ -21,7 +23,7 @@ function userName(id: number) {
 }
 
 async function revoke(id: number) {
-  if (!confirm('Revoke this certificate?')) return
+  if (!confirm(t('certs.revoke_confirm'))) return
   await post(`/certificates/${id}/revoke`)
   certs.value = await get('/certificates')
 }
@@ -29,19 +31,19 @@ async function revoke(id: number) {
 
 <template>
   <div>
-    <h1 class="text-xl font-bold mb-6">Certificates</h1>
+    <h1 class="text-xl font-bold mb-6">{{ t('certs.title') }}</h1>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
       <table class="w-full text-sm">
         <thead class="bg-slate-900">
           <tr>
-            <th class="text-left px-4 py-3 text-slate-400">User</th>
-            <th class="text-left px-4 py-3 text-slate-400">Serial</th>
-            <th class="text-left px-4 py-3 text-slate-400">Type</th>
-            <th class="text-left px-4 py-3 text-slate-400">Status</th>
-            <th class="text-left px-4 py-3 text-slate-400">Issued</th>
-            <th class="text-left px-4 py-3 text-slate-400">Expires</th>
-            <th class="text-right px-4 py-3 text-slate-400">Actions</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('certs.user') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('certs.serial') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('certs.type') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('certs.status') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('certs.issued') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('certs.expires') }}</th>
+            <th class="text-right px-4 py-3 text-slate-400">{{ t('certs.actions') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -52,11 +54,7 @@ async function revoke(id: number) {
             <td class="px-4 py-3">
               <span
                 class="px-2 py-0.5 rounded text-xs"
-                :class="{
-                  'bg-green-900 text-green-300': c.status === 'valid',
-                  'bg-red-900 text-red-300': c.status === 'revoked',
-                  'bg-yellow-900 text-yellow-300': c.status === 'expired',
-                }"
+                :class="c.status === 'valid' ? 'bg-green-900 text-green-300' : c.status === 'revoked' ? 'bg-red-900 text-red-300' : 'bg-yellow-900 text-yellow-300'"
               >
                 {{ c.status }}
               </span>
@@ -69,7 +67,7 @@ async function revoke(id: number) {
                 @click="revoke(c.id)"
                 class="px-2 py-1 rounded text-xs bg-red-900 text-red-300 hover:bg-red-700 transition-colors"
               >
-                Revoke
+                {{ t('certs.revoke') }}
               </button>
             </td>
           </tr>

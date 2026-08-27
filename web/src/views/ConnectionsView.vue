@@ -2,8 +2,10 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useConnectionsStore } from '../stores/users'
 import { useWebSocket } from '../composables/useWebSocket'
+import { useI18n } from '../composables/useI18n'
 
 const connStore = useConnectionsStore()
+const { t } = useI18n()
 const { connected, lastMessage } = useWebSocket()
 
 let interval: number | null = null
@@ -21,9 +23,9 @@ onUnmounted(() => {
 <template>
   <div>
     <div class="flex items-center justify-between mb-6">
-      <h1 class="text-xl font-bold">Active Connections</h1>
+      <h1 class="text-xl font-bold">{{ t('conns.title') }}</h1>
       <span class="text-xs text-slate-400">
-        WebSocket: <span :class="connected ? 'text-green-400' : 'text-red-400'">{{ connected ? 'connected' : 'disconnected' }}</span>
+        {{ t('conns.websocket') }}: <span :class="connected ? 'text-green-400' : 'text-red-400'">{{ connected ? t('conns.connected') : t('conns.disconnected') }}</span>
       </span>
     </div>
 
@@ -31,13 +33,13 @@ onUnmounted(() => {
       <table class="w-full text-sm">
         <thead class="bg-slate-900">
           <tr>
-            <th class="text-left px-4 py-3 text-slate-400">Common Name</th>
-            <th class="text-left px-4 py-3 text-slate-400">Virtual Addr</th>
-            <th class="text-left px-4 py-3 text-slate-400">Real Addr</th>
-            <th class="text-right px-4 py-3 text-slate-400">Bytes In</th>
-            <th class="text-right px-4 py-3 text-slate-400">Bytes Out</th>
-            <th class="text-left px-4 py-3 text-slate-400">Connected Since</th>
-            <th class="text-left px-4 py-3 text-slate-400">Cipher</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('conns.common_name') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('conns.virtual_addr') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('conns.real_addr') }}</th>
+            <th class="text-right px-4 py-3 text-slate-400">{{ t('conns.bytes_in') }}</th>
+            <th class="text-right px-4 py-3 text-slate-400">{{ t('conns.bytes_out') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('conns.connected_since') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400">{{ t('conns.cipher') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -52,7 +54,7 @@ onUnmounted(() => {
           </tr>
           <tr v-if="!connStore.active.length">
             <td colspan="7" class="px-4 py-8 text-center text-slate-500">
-              No active connections
+              {{ t('conns.none') }}
             </td>
           </tr>
         </tbody>

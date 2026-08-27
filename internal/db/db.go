@@ -74,6 +74,17 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE INDEX IF NOT EXISTS idx_certs_user ON certificates(user_id);
 CREATE INDEX IF NOT EXISTS idx_conns_user ON connections(user_id);
 CREATE INDEX IF NOT EXISTS idx_conns_common_name ON connections(common_name);
+CREATE TABLE IF NOT EXISTS setup (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  mode TEXT DEFAULT '',
+  finished INTEGER DEFAULT 0,
+  data TEXT DEFAULT '{}',
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+INSERT OR IGNORE INTO setup (id) VALUES (1);
+
 CREATE INDEX IF NOT EXISTS idx_traffic_ts ON traffic_samples(ts);
 CREATE INDEX IF NOT EXISTS idx_traffic_user ON traffic_samples(user_id);
 `

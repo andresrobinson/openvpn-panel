@@ -2,9 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useApi } from '../composables/useApi'
+import { useI18n } from '../composables/useI18n'
 
 const route = useRoute()
 const { get, loading } = useApi()
+const { t } = useI18n()
 const user = ref<any>(null)
 const certs = ref<any[]>([])
 
@@ -17,48 +19,48 @@ onMounted(async () => {
 
 <template>
   <div>
-    <router-link to="/users" class="text-sm text-cyan-400 hover:underline mb-4 inline-block">&larr; Back to Users</router-link>
+    <router-link to="/users" class="text-sm text-cyan-400 hover:underline mb-4 inline-block">&larr; {{ t('user.back') }}</router-link>
 
-    <div v-if="loading" class="text-slate-400">Loading...</div>
+    <div v-if="loading" class="text-slate-400">{{ t('user.loading') }}</div>
 
     <template v-if="user">
       <h1 class="text-xl font-bold mb-6">{{ user.common_name }}</h1>
 
       <div class="grid grid-cols-2 gap-4 mb-6">
         <div class="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <div class="text-xs text-slate-400">Username</div>
+          <div class="text-xs text-slate-400">{{ t('user.username') }}</div>
           <div class="text-white">{{ user.username || '-' }}</div>
         </div>
         <div class="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <div class="text-xs text-slate-400">Email</div>
+          <div class="text-xs text-slate-400">{{ t('user.email') }}</div>
           <div class="text-white">{{ user.email || '-' }}</div>
         </div>
         <div class="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <div class="text-xs text-slate-400">Created</div>
+          <div class="text-xs text-slate-400">{{ t('user.created') }}</div>
           <div class="text-white text-sm">{{ user.created_at }}</div>
         </div>
         <div class="bg-slate-800 rounded-lg border border-slate-700 p-4">
-          <div class="text-xs text-slate-400">Status</div>
+          <div class="text-xs text-slate-400">{{ t('user.status') }}</div>
           <div class="text-white">
             <span
               class="px-2 py-0.5 rounded text-xs"
               :class="user.enabled ? 'bg-green-900 text-green-300' : 'bg-red-900 text-red-300'"
             >
-              {{ user.enabled ? 'Active' : 'Disabled' }}
+              {{ user.enabled ? t('user.active') : t('user.disabled') }}
             </span>
           </div>
         </div>
       </div>
 
-      <h2 class="text-lg font-semibold mb-3">Certificates</h2>
+      <h2 class="text-lg font-semibold mb-3">{{ t('user.certificates') }}</h2>
       <div class="bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
         <table class="w-full text-sm">
           <thead class="bg-slate-900">
             <tr>
-              <th class="text-left px-4 py-3 text-slate-400">Serial</th>
-              <th class="text-left px-4 py-3 text-slate-400">Type</th>
-              <th class="text-left px-4 py-3 text-slate-400">Status</th>
-              <th class="text-left px-4 py-3 text-slate-400">Expires</th>
+              <th class="text-left px-4 py-3 text-slate-400">{{ t('user.serial') }}</th>
+              <th class="text-left px-4 py-3 text-slate-400">{{ t('user.type') }}</th>
+              <th class="text-left px-4 py-3 text-slate-400">{{ t('user.status') }}</th>
+              <th class="text-left px-4 py-3 text-slate-400">{{ t('user.expires') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -68,11 +70,7 @@ onMounted(async () => {
               <td class="px-4 py-3">
                 <span
                   class="px-2 py-0.5 rounded text-xs"
-                  :class="{
-                    'bg-green-900 text-green-300': c.status === 'valid',
-                    'bg-red-900 text-red-300': c.status === 'revoked',
-                    'bg-yellow-900 text-yellow-300': c.status === 'expired',
-                  }"
+                  :class="c.status === 'valid' ? 'bg-green-900 text-green-300' : c.status === 'revoked' ? 'bg-red-900 text-red-300' : 'bg-yellow-900 text-yellow-300'"
                 >
                   {{ c.status }}
                 </span>

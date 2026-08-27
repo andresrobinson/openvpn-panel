@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
+import { useI18n } from '../composables/useI18n'
 
 const { get, put } = useApi()
+const { t } = useI18n()
 const settings = ref<Record<string, string>>({})
 
 onMounted(async () => {
@@ -16,12 +18,12 @@ async function save() {
 
 <template>
   <div>
-    <h1 class="text-xl font-bold mb-6">Settings</h1>
+    <h1 class="text-xl font-bold mb-6">{{ t('settings.title') }}</h1>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg">
       <div class="space-y-4">
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Server Host</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('settings.server_host') }}</label>
           <input
             v-model="settings.server_host"
             type="text"
@@ -30,7 +32,7 @@ async function save() {
           />
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Server Port</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('settings.server_port') }}</label>
           <input
             v-model="settings.server_port"
             type="text"
@@ -39,7 +41,7 @@ async function save() {
           />
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Protocol</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('settings.protocol') }}</label>
           <select
             v-model="settings.protocol"
             class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
@@ -49,7 +51,7 @@ async function save() {
           </select>
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">DNS Servers</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('settings.dns_servers') }}</label>
           <input
             v-model="settings.dns_servers"
             type="text"
@@ -61,7 +63,7 @@ async function save() {
           @click="save"
           class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors"
         >
-          Save Settings
+          {{ t('settings.save') }}
         </button>
       </div>
     </div>

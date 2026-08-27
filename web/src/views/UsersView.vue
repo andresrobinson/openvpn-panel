@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useUsersStore } from '../stores/users'
+import { useI18n } from '../composables/useI18n'
 
-const router = useRouter()
 const store = useUsersStore()
+const { t } = useI18n()
 const showForm = ref(false)
 const newName = ref('')
 const newUser = ref('')
@@ -29,19 +29,19 @@ async function create() {
 <template>
   <div>
     <div class="flex items-center justify-between mb-6">
-      <h1 class="text-xl font-bold">VPN Users</h1>
+      <h1 class="text-xl font-bold">{{ t('users.title') }}</h1>
       <button
         @click="showForm = !showForm"
         class="px-3 py-1.5 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors"
       >
-        {{ showForm ? 'Cancel' : 'Add User' }}
+        {{ showForm ? t('users.cancel') : t('users.add') }}
       </button>
     </div>
 
     <div v-if="showForm" class="bg-slate-800 rounded-lg border border-slate-700 p-4 mb-6">
       <form @submit.prevent="create" class="flex gap-3 items-end">
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Common Name</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('users.common_name') }}</label>
           <input
             v-model="newName"
             type="text"
@@ -49,7 +49,7 @@ async function create() {
           />
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Username</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('users.username') }}</label>
           <input
             v-model="newUser"
             type="text"
@@ -57,7 +57,7 @@ async function create() {
           />
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Password</label>
+          <label class="block text-xs text-slate-400 mb-1">{{ t('users.password') }}</label>
           <input
             v-model="newPass"
             type="text"
@@ -68,7 +68,7 @@ async function create() {
           type="submit"
           class="px-3 py-1.5 rounded bg-green-600 text-white text-sm hover:bg-green-500 transition-colors"
         >
-          Create
+          {{ t('users.create') }}
         </button>
       </form>
     </div>
@@ -77,11 +77,11 @@ async function create() {
       <table class="w-full text-sm">
         <thead class="bg-slate-900">
           <tr>
-            <th class="text-left px-4 py-3 text-slate-400 font-medium">Common Name</th>
-            <th class="text-left px-4 py-3 text-slate-400 font-medium">Username</th>
-            <th class="text-left px-4 py-3 text-slate-400 font-medium">Status</th>
-            <th class="text-left px-4 py-3 text-slate-400 font-medium">Created</th>
-            <th class="text-right px-4 py-3 text-slate-400 font-medium">Actions</th>
+            <th class="text-left px-4 py-3 text-slate-400 font-medium">{{ t('users.common_name') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400 font-medium">{{ t('users.username') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400 font-medium">{{ t('users.status') }}</th>
+            <th class="text-left px-4 py-3 text-slate-400 font-medium">{{ t('users.created') }}</th>
+            <th class="text-right px-4 py-3 text-slate-400 font-medium">{{ t('users.actions') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -101,7 +101,7 @@ async function create() {
                 class="px-2 py-0.5 rounded text-xs"
                 :class="u.enabled ? 'bg-green-900 text-green-300' : 'bg-red-900 text-red-300'"
               >
-                {{ u.enabled ? 'Active' : 'Disabled' }}
+                {{ u.enabled ? t('users.active') : t('users.disabled') }}
               </span>
             </td>
             <td class="px-4 py-3 text-slate-400 text-xs">{{ u.created_at }}</td>
@@ -110,13 +110,13 @@ async function create() {
                 @click="store.toggleUser(u.id, !u.enabled)"
                 class="px-2 py-1 rounded text-xs bg-slate-700 text-slate-300 hover:bg-cyan-700 hover:text-white mr-1 transition-colors"
               >
-                {{ u.enabled ? 'Disable' : 'Enable' }}
+                {{ u.enabled ? t('users.disable') : t('users.enable') }}
               </button>
               <button
                 @click="store.deleteUser(u.id)"
                 class="px-2 py-1 rounded text-xs bg-red-900 text-red-300 hover:bg-red-700 transition-colors"
               >
-                Delete
+                {{ t('users.delete') }}
               </button>
             </td>
           </tr>
