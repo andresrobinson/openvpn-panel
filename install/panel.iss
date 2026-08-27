@@ -65,7 +65,6 @@ end;
 
 procedure InitializeWizard;
 begin
-  Randomize;
 
   PortPage := CreateInputQueryPage(wpSelectTasks,
     'Configuration', 'Web panel settings',
