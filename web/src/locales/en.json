@@ -197,5 +197,11 @@
   "update.checking": "Checking...",
   "update.failed": "The check failed.",
   "update.auto": "Check automatically once a day",
-  "update.privacy": "A check is one anonymous request to the release server; nothing about this server is sent. Updates are never installed from the web UI."
+  "update.privacy": "A check is one anonymous request to the release server; nothing about this server is sent. Updates are never installed from the web UI.",
+  "server.listen": "OpenVPN port / protocol",
+  "server.status_file": "Status file",
+  "server.pki": "PKI directory",
+  "server.crl": "CRL in use",
+  "server.os": "System",
+  "server.readonly_note": "This panel only reads the OpenVPN server's state. Reloading or restarting OpenVPN is done on the server itself, in a maintenance window."
 }

@@ -1,18 +1,25 @@
 package api
 
 import (
-	"strconv"
 	"net/http"
 	"os"
+	"strconv"
+	"sync"
+	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
+	"github.com/cptn73m0/openvpn-panel/internal/detect"
+	"github.com/gin-gonic/gin"
 )
 
 type ServerAPI struct {
-	Store   *db.Store
+	Store    *db.Store
 	MgmtAddr string
-	Version string
+	Version  string
+
+	mu    sync.Mutex
+	rep   *detect.Report
+	repAt time.Time
 }
 
 func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr, version string) {
@@ -20,28 +27,53 @@ func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr, version st
 
 	r.GET("/info", func(c *gin.Context) {
 		hostname, _ := os.Hostname()
+		d := a.detected()
 
 		info := gin.H{
-			"version":  version,
-			"hostname": hostname,
-			"openvpn":  "unknown",
-			"status":   "running",
+			"version":     version,
+			"hostname":    hostname,
+			"openvpn":     orDash(d.Version.Value),
+			"status":      orDash(d.Service.Active.Value),
+			"service":     d.Service.Name,
+			"port":        d.Config.Port.Value,
+			"proto":       d.Config.Proto.Value,
+			"status_file": d.Config.StatusFile.Value,
+			"crl":         d.PKI.EffectCRL.Value,
+			"pki_dir":     d.PKI.Dir.Value,
+			"os":          d.OS.Value,
+			"managed":     false, // this panel never reloads or restarts OpenVPN
 		}
-
 		if a.MgmtAddr != "" {
 			info["management"] = a.MgmtAddr
 		}
-
 		c.JSON(http.StatusOK, info)
 	})
 
-	r.POST("/reload", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "sighup sent"})
-	})
+	// The panel never reloads or restarts OpenVPN. Doing so needs a maintenance window and a
+	// rollback plan, so these stay disabled instead of pretending to work.
+	notSupported := func(c *gin.Context) {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "the panel does not control the OpenVPN service"})
+	}
+	r.POST("/reload", notSupported)
+	r.POST("/restart", notSupported)
+}
 
-	r.POST("/restart", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "restart initiated"})
-	})
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// detected returns the read-only detection report, refreshed at most every 30 seconds.
+func (a *ServerAPI) detected() detect.Report {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.rep == nil || time.Since(a.repAt) > 30*time.Second {
+		r := detect.Run(detect.Options{})
+		a.rep, a.repAt = &r, time.Now()
+	}
+	return *a.rep
 }
 
 func SetupLogRoutes(r *gin.RouterGroup, store *db.Store) {

@@ -83,7 +83,8 @@ else
           | grep "\"filename\":\"$f\"" | head -n1 | sed 's/.*"sha256":"\([0-9a-f]\{64\}\)".*/\1/')"
   [[ "$want" =~ ^[0-9a-f]{64}$ ]] || want=""
   [ -n "$want" ] || die "could not look up the Go checksum"
-  echo "$want  $f" | sha256sum -c - >/dev/null || die "Go download failed its checksum"
+  got="$(sha256sum "$f" | cut -d' ' -f1)"
+  [ "$got" = "$want" ] || die "Go download failed its checksum (expected $want, got $got, $(stat -c %s "$f") bytes)"
   tar -C "$BUILD" -xzf "$f" && rm -f "$f"
   GO_BIN="$BUILD/go/bin/go"
 fi
