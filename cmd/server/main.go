@@ -57,9 +57,13 @@ func main() {
 	}
 
 	if *createAdmin != "" {
+		// Prefer "-create-admin username" with ADMIN_PASSWORD set, so the password stays out of the process list.
 		username, password, ok := strings.Cut(*createAdmin, ":")
-		if !ok || username == "" || password == "" {
-			log.Fatal("-create-admin requires username:password")
+		if !ok {
+			password = os.Getenv("ADMIN_PASSWORD")
+		}
+		if username == "" || password == "" {
+			log.Fatal("-create-admin requires username:password, or username with ADMIN_PASSWORD set")
 		}
 		os.MkdirAll(filepath.Dir(*dbPath), 0700)
 		store, err := db.Open(*dbPath)
@@ -148,7 +152,11 @@ func main() {
 		service.RunAsService("OVPNPanel",
 			func() error {
 				srv = &http.Server{Addr: *addr, Handler: r}
-				go srv.ListenAndServe()
+				go func() {
+					if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+						log.Printf("serve: %v", err)
+					}
+				}()
 				fmt.Println("listening on", *addr)
 				return nil
 			},

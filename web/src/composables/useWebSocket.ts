@@ -8,7 +8,8 @@ export function useWebSocket() {
 
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const url = `${proto}//${location.host}/ws`
+    const token = useAuthStore().token
+    const url = `${proto}//${location.host}/ws?token=${encodeURIComponent(token || '')}`
     ws = new WebSocket(url)
 
     ws.onopen = () => { connected.value = true }

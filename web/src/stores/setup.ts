@@ -14,7 +14,9 @@ export const useSetupStore = defineStore('setup', () => {
 
   async function checkStatus() {
     try {
-      const res = await fetch(`${API_BASE}/setup/status`)
+      const res = await fetch(`${API_BASE}/setup/status`, {
+        headers: { Authorization: `Bearer ${useAuthStore().token}` },
+      })
       if (res.ok) {
         const data = await res.json()
         finished.value = data.finished

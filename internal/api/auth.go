@@ -2,7 +2,11 @@ package api
 
 import (
 	"database/sql"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
@@ -43,9 +47,12 @@ func (a *AuthAPI) Login(c *gin.Context) {
 		return
 	}
 
-	if admin.TotpSecret != "" {
-		// TOTP verification placeholder
+	if admin.TotpSecret != "" && !middleware.VerifyTOTP(admin.TotpSecret, req.TotpCode, time.Now()) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid totp code"})
+		return
 	}
+
+	middleware.ResetLoginAttempts(c.ClientIP())
 
 	token, err := middleware.GenerateToken(admin.ID, admin.Username)
 	if err != nil {
@@ -71,16 +78,15 @@ type VerifyRequest struct {
 }
 
 func (a *AuthAPI) Verify(c *gin.Context) {
-	var req VerifyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
+	// Called only by the local OpenVPN auth-user-pass-verify script.
+	if ip := net.ParseIP(c.ClientIP()); ip == nil || !ip.IsLoopback() {
+		c.JSON(http.StatusForbidden, gin.H{"status": "denied"})
 		return
 	}
 
-	if err := bcrypt.CompareHashAndPassword(
-		[]byte("$2y$10$placeholder"), []byte(req.Password),
-	); err == nil {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	var req VerifyRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.Username == "" || req.Password == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 		return
 	}
 
@@ -91,7 +97,14 @@ func (a *AuthAPI) Verify(c *gin.Context) {
 	}
 
 	for _, u := range users {
-		if u.Username == req.Username && u.Enabled {
+		if !u.Enabled || (u.Username != req.Username && u.CommonName != req.Username) {
+			continue
+		}
+		hash, err := a.Store.VpnUserPasswordHash(u.ID)
+		if err != nil || hash == "" {
+			continue
+		}
+		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) == nil {
 			c.JSON(http.StatusOK, gin.H{"status": "ok"})
 			return
 		}
@@ -160,8 +173,25 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 	})
 
 	r.DELETE("/:id", func(c *gin.Context) {
-		id := c.Param("id")
-		if err := store.AdminDelete(parseInt(id)); err != nil {
+		id := parseInt(c.Param("id"))
+		if id == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "bad id"})
+			return
+		}
+		if id == c.GetInt("user_id") {
+			c.JSON(http.StatusConflict, gin.H{"error": "cannot delete your own account"})
+			return
+		}
+		admins, err := store.AdminList()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if len(admins) <= 1 {
+			c.JSON(http.StatusConflict, gin.H{"error": "cannot delete the last admin"})
+			return
+		}
+		if err := store.AdminDelete(id); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -169,12 +199,11 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 	})
 }
 
+// parseInt parses a strictly numeric string; invalid input yields 0 (no row has id 0).
 func parseInt(s string) int {
-	var n int
-	for _, c := range s {
-		if c >= '0' && c <= '9' {
-			n = n*10 + int(c-'0')
-		}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 {
+		return 0
 	}
 	return n
 }
@@ -206,60 +235,87 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			return
 		}
 
-		id, err := store.VpnUserCreate(req.CommonName, sql.NullString{})
+		var passHash sql.NullString
+		if req.Password != "" {
+			hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "hash error"})
+				return
+			}
+			passHash = sql.NullString{String: string(hash), Valid: true}
+		}
+
+		id, err := store.VpnUserCreate(req.CommonName, passHash)
 		if err != nil {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
+		fail := func(msg string) {
+			store.VpnUserDelete(id)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": msg})
+		}
+
+		extra := map[string]any{}
+		if req.Username != "" {
+			extra["username"] = req.Username
+		}
+		if req.Email != "" {
+			extra["email"] = req.Email
+		}
+		if req.Notes != "" {
+			extra["notes"] = req.Notes
+		}
+		if req.ExpiresAt != "" {
+			extra["expires_at"] = req.ExpiresAt
+		}
+		if len(extra) > 0 {
+			if err := store.VpnUserUpdate(id, extra); err != nil {
+				fail("user update failed")
+				return
+			}
+		}
 
 		certPEM, keyPEM, serialHex, fingerprint, expiresAt, err := pk.GenerateClientCert(req.CommonName)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "cert generation failed"})
+			fail("cert generation failed")
 			return
 		}
 
 		certID, err := store.CertCreate(id, serialHex, "client", expiresAt, fingerprint)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "cert store failed"})
+			fail("cert store failed")
 			return
 		}
 
-		if req.Password != "" {
-			hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-			if err == nil {
-				store.VpnUserSetPassword(id, string(hash))
-			}
-		}
-
 		c.JSON(http.StatusCreated, gin.H{
-			"id":           id,
-			"common_name":  req.CommonName,
-			"cert_id":      certID,
-			"serial_hex":   serialHex,
-			"fingerprint":  fingerprint,
-			"cert_pem":     string(certPEM),
-			"key_pem":      string(keyPEM),
-			"ca_cert_pem":  string(pk.CACertPEM()),
+			"id":          id,
+			"common_name": req.CommonName,
+			"cert_id":     certID,
+			"serial_hex":  serialHex,
+			"fingerprint": fingerprint,
+			"cert_pem":    string(certPEM),
+			"key_pem":     string(keyPEM),
+			"ca_cert_pem": string(pk.CACertPEM()),
 		})
 	})
 
 	r.PUT("/:id", func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
 		var req struct {
-			Email    string `json:"email"`
-			Notes    string `json:"notes"`
-			Enabled  *bool  `json:"enabled"`
+			Email   *string `json:"email"`
+			Notes   *string `json:"notes"`
+			Enabled *bool   `json:"enabled"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 			return
 		}
 		fields := map[string]any{}
-		if req.Email != "" {
-			fields["email"] = req.Email
+		if req.Email != nil {
+			fields["email"] = *req.Email
 		}
-		if req.Notes != "" {
-			fields["notes"] = req.Notes
+		if req.Notes != nil {
+			fields["notes"] = *req.Notes
 		}
 		if req.Enabled != nil {
 			fields["enabled"] = *req.Enabled
@@ -275,7 +331,10 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 	r.DELETE("/:id", func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
-		store.CertRevokeAllForUser(id)
+		if err := store.CertRevokeAllForUser(id); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
 		if err := store.VpnUserDelete(id); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -316,37 +375,48 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			return
 		}
 
-		certs, err := store.CertListByUser(id)
-		if err != nil || len(certs) == 0 {
-			c.JSON(http.StatusNotFound, gin.H{"error": "no certs"})
+		if !u.Enabled {
+			c.JSON(http.StatusForbidden, gin.H{"error": "user disabled"})
 			return
 		}
 
-		certPEM, keyPEM, _, _, _, _ := pk.GenerateClientCert(u.CommonName)
-		caPEM := pk.CACertPEM()
-
-		cfg := model.Settings{}
-		host, _ := store.SettingsGet("server_host")
-		port, _ := store.SettingsGet("server_port")
-		cfg.ServerHost = host
-		if port != "" {
-			cfg.ServerPort = parseInt(port)
+		// Private keys are never stored, so each profile download gets a fresh
+		// client certificate, which is recorded so it can be listed and revoked.
+		certPEM, keyPEM, serialHex, fingerprint, expiresAt, err := pk.GenerateClientCert(u.CommonName)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "cert generation failed"})
+			return
 		}
-		if cfg.ServerPort == 0 {
-			cfg.ServerPort = 1194
+		if _, err := store.CertCreate(id, serialHex, "client", expiresAt, fingerprint); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "cert store failed"})
+			return
+		}
+
+		host, _ := store.SettingsGet("server_host")
+		portStr, _ := store.SettingsGet("server_port")
+		proto, _ := store.SettingsGet("protocol")
+		port := parseInt(portStr)
+		if port == 0 {
+			port = 1194
 		}
 
 		ovpn := pk.GenerateOvpn(pki.OvpnConfig{
-			ServerHost: cfg.ServerHost,
-			ServerPort: cfg.ServerPort,
-			CACertPEM:  string(caPEM),
+			ServerHost: host,
+			ServerPort: port,
+			Protocol:   proto,
+			CACertPEM:  string(pk.CACertPEM()),
 			ClientCert: string(certPEM),
 			ClientKey:  string(keyPEM),
-			Username:   u.Username,
 		})
 
+		name := strings.Map(func(r rune) rune {
+			if r == '"' || r == '\\' || r < 32 {
+				return '_'
+			}
+			return r
+		}, u.CommonName)
 		c.Header("Content-Type", "application/x-openvpn-profile")
-		c.Header("Content-Disposition", "attachment; filename=\""+u.CommonName+".ovpn\"")
+		c.Header("Content-Disposition", "attachment; filename=\""+name+".ovpn\"")
 		c.Data(http.StatusOK, "application/x-openvpn-profile", ovpn)
 	})
 }

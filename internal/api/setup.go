@@ -28,7 +28,7 @@ type SetupAPI struct {
 func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatcher, mgmtAddr string) {
 	a := &SetupAPI{Store: store, PKI: pk, Watcher: watcher, MgmtAddr: mgmtAddr}
 
-	r.GET("/status", func(c *gin.Context) {
+	r.GET("/status", middleware.AuthRequired(), func(c *gin.Context) {
 		st, err := store.SetupGet()
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -164,7 +164,7 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		})
 	})
 
-	r.GET("/deploy/logs", func(c *gin.Context) {
+	r.GET("/deploy/logs", middleware.AuthRequired(), func(c *gin.Context) {
 		since := 0
 		fmt.Sscanf(c.Query("since"), "%d", &since)
 

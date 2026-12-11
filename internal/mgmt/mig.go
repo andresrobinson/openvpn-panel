@@ -13,16 +13,14 @@ type MIG struct {
 	addr     string
 	conn     net.Conn
 	mu       sync.Mutex
-	cmdChan  chan Command
+	cmdMu    sync.Mutex // serialises request/response commands
+	respMu   sync.Mutex
+	pending  chan string
+	respBuf  []string
 	Events   chan Event
 	done     chan struct{}
 	readerWg sync.WaitGroup
 	connected bool
-}
-
-type Command struct {
-	Cmd      string
-	Response chan string
 }
 
 type Event struct {
@@ -34,7 +32,6 @@ type Event struct {
 func NewMIG(addr string) *MIG {
 	return &MIG{
 		addr:    addr,
-		cmdChan: make(chan Command, 16),
 		Events:  make(chan Event, 64),
 		done:    make(chan struct{}),
 	}
@@ -76,87 +73,116 @@ func (m *MIG) readLoop() {
 
 		if strings.HasPrefix(line, ">") {
 			m.handleEvent(line)
-		} else if strings.HasPrefix(line, "END") {
-			continue
+		} else {
+			m.handleReply(line)
 		}
+	}
+}
+
+// handleReply collects command output until a terminator line (END, SUCCESS:, ERROR:).
+func (m *MIG) handleReply(line string) {
+	m.respMu.Lock()
+	defer m.respMu.Unlock()
+	if m.pending == nil {
+		return // greeting banner or unsolicited text
+	}
+	if line == "END" {
+		m.pending <- strings.Join(m.respBuf, "\n")
+		m.pending, m.respBuf = nil, nil
+		return
+	}
+	if strings.HasPrefix(line, "SUCCESS:") || strings.HasPrefix(line, "ERROR:") {
+		m.pending <- strings.Join(append(m.respBuf, line), "\n")
+		m.pending, m.respBuf = nil, nil
+		return
+	}
+	m.respBuf = append(m.respBuf, line)
+}
+
+func (m *MIG) emit(e Event) {
+	e.Timestamp = time.Now()
+	select {
+	case m.Events <- e:
+	default: // consumer too slow: drop rather than stall the reader
 	}
 }
 
 func (m *MIG) handleEvent(raw string) {
-	if strings.HasPrefix(raw, ">BYTECOUNT_CLI:") {
-		parts := strings.SplitN(raw[16:], ",", 3)
+	body := strings.TrimPrefix(raw, ">")
+	kind, rest, ok := strings.Cut(body, ":")
+	if !ok {
+		return
+	}
+
+	switch kind {
+	case "BYTECOUNT_CLI":
+		// >BYTECOUNT_CLI:cid,bytes_in,bytes_out
+		parts := strings.SplitN(rest, ",", 3)
 		if len(parts) == 3 {
-			m.Events <- Event{
-				Type: "traffic",
-				Payload: map[string]string{
-					"client_id": parts[0],
-					"bytes_in":  parts[1],
-					"bytes_out": parts[2],
-				},
-			}
+			m.emit(Event{Type: "traffic", Payload: map[string]string{
+				"client_id": parts[0], "bytes_in": parts[1], "bytes_out": parts[2],
+			}})
 		}
-	} else if strings.HasPrefix(raw, ">CLIENT:CONNECT,") {
-		parts := strings.SplitN(raw[16:], ",", 3)
-		if len(parts) >= 2 {
-			m.Events <- Event{
-				Type: "client_connect",
-				Payload: map[string]string{
-					"client_id": parts[0],
-					"kid":       parts[1],
-				},
-			}
+	case "CLIENT":
+		// >CLIENT:CONNECT,cid,kid  (also ESTABLISHED, DISCONNECT)
+		action, args, _ := strings.Cut(rest, ",")
+		parts := strings.SplitN(args, ",", 2)
+		if len(parts) < 1 || parts[0] == "" {
+			return
 		}
-	} else if strings.HasPrefix(raw, ">CLIENT:ESTABLISHED,") {
-		parts := strings.SplitN(raw[20:], ",", 3)
-		if len(parts) >= 2 {
-			m.Events <- Event{
-				Type: "client_established",
-				Payload: map[string]string{
-					"client_id": parts[0],
-					"kid":       parts[1],
-				},
-			}
+		var typ string
+		switch action {
+		case "CONNECT":
+			typ = "client_connect"
+		case "ESTABLISHED":
+			typ = "client_established"
+		case "DISCONNECT":
+			typ = "client_disconnect"
+		default:
+			return
 		}
-	} else if strings.HasPrefix(raw, ">CLIENT:DISCONNECT,") {
-		parts := strings.SplitN(raw[20:], ",", 3)
-		if len(parts) >= 2 {
-			m.Events <- Event{
-				Type: "client_disconnect",
-				Payload: map[string]string{
-					"client_id": parts[0],
-					"kid":       parts[1],
-				},
-			}
+		p := map[string]string{"client_id": parts[0]}
+		if len(parts) == 2 {
+			p["kid"] = parts[1]
 		}
-	} else if strings.HasPrefix(raw, ">LOG:") {
-		m.Events <- Event{
-			Type: "log",
-			Payload: map[string]string{
-				"line": raw[5:],
-			},
-		}
-	} else if strings.HasPrefix(raw, ">STATE:") {
-		parts := strings.SplitN(raw[7:], ",", 6)
+		m.emit(Event{Type: typ, Payload: p})
+	case "LOG":
+		m.emit(Event{Type: "log", Payload: map[string]string{"line": rest}})
+	case "STATE":
+		// >STATE:timestamp,state,detail,...
+		parts := strings.SplitN(rest, ",", 6)
 		if len(parts) >= 3 {
-			m.Events <- Event{
-				Type: "state",
-				Payload: map[string]string{
-					"state":  parts[1],
-					"detail": parts[2],
-				},
-			}
+			m.emit(Event{Type: "state", Payload: map[string]string{
+				"state": parts[1], "detail": parts[2],
+			}})
 		}
 	}
 }
 
+// Send writes a command and waits for its full reply (up to END / SUCCESS / ERROR).
 func (m *MIG) Send(cmd string) (string, error) {
+	m.cmdMu.Lock()
+	defer m.cmdMu.Unlock()
+
 	resp := make(chan string, 1)
-	m.cmdChan <- Command{Cmd: cmd, Response: resp}
+	m.respMu.Lock()
+	m.pending, m.respBuf = resp, nil
+	m.respMu.Unlock()
+
+	if _, err := m.SendRaw(cmd); err != nil {
+		m.respMu.Lock()
+		m.pending = nil
+		m.respMu.Unlock()
+		return "", err
+	}
 
 	select {
 	case r := <-resp:
 		return r, nil
 	case <-time.After(10 * time.Second):
+		m.respMu.Lock()
+		m.pending = nil
+		m.respMu.Unlock()
 		return "", fmt.Errorf("mgmt command timeout: %s", cmd)
 	}
 }
@@ -171,7 +197,8 @@ func (m *MIG) SendRaw(cmd string) (string, error) {
 
 	m.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if _, err := fmt.Fprintf(m.conn, "%s\n", cmd); err != nil {
-		m.disconnected()
+		m.connected = false
+		m.conn.Close()
 		return "", fmt.Errorf("write mgmt: %w", err)
 	}
 
@@ -221,7 +248,11 @@ func (m *MIG) Signal(sig string) error {
 }
 
 func (m *MIG) Close() error {
-	close(m.done)
+	select {
+	case <-m.done:
+	default:
+		close(m.done)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.conn != nil {
