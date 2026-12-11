@@ -38,7 +38,14 @@ func KillClient(addr, cn string) (string, error) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(8 * time.Second))
 	r := bufio.NewReader(conn)
+	// OpenVPN's password prompt has no trailing newline, so wait only briefly for a line
+	// and then look at whatever has arrived.
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	greeting, _ := r.ReadString('\n')
+	if buffered, _ := r.Peek(r.Buffered()); len(buffered) > 0 {
+		greeting += string(buffered)
+	}
+	conn.SetReadDeadline(time.Now().Add(8 * time.Second))
 	if strings.Contains(strings.ToUpper(greeting), "PASSWORD") {
 		return "", fmt.Errorf("the management interface asks for a password, which the panel does not support")
 	}
@@ -60,6 +67,25 @@ func KillClient(addr, cn string) (string, error) {
 	}
 }
 
+// kickAfterRevoke drops a revoked client's live session (OpenVPN only checks the revocation
+// list when a client connects). Best effort: it returns a note for the UI, or "" if the
+// client was not connected.
+func (d OpsDeps) kickAfterRevoke(cn string) string {
+	connected := false
+	for _, cl := range d.Watcher.GetClients() {
+		if cl.CommonName == cn {
+			connected = true
+		}
+	}
+	if !connected {
+		return ""
+	}
+	if _, err := KillClient(d.mgmtAddr(), cn); err != nil {
+		return "The client is still connected and could not be disconnected automatically: " + err.Error()
+	}
+	return "The client's active session was disconnected."
+}
+
 // ---- health summary ------------------------------------------------------------------
 
 type OpsDeps struct {
@@ -79,9 +105,10 @@ func (d OpsDeps) mgmtAddr() string {
 
 func SetupOpsRoutes(r *gin.RouterGroup, d OpsDeps) {
 	store := d.Store
+	kick = d.kickAfterRevoke
 
 	r.GET("/health/summary", func(c *gin.Context) {
-		rep := detectedReport()
+		rep := cachedReport()
 		out := gin.H{
 			"openvpn": gin.H{"service": rep.Service.Name, "state": rep.Service.Active.Value, "version": rep.Version.Value},
 		}

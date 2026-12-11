@@ -22,7 +22,7 @@ interface Chip { label: string; value: string; tone: Tone }
 const chips = computed<Chip[]>(() => {
   if (!s.value) return []
   const v = s.value, out: Chip[] = []
-  out.push({ label: t('health.openvpn'), value: v.openvpn?.state || '?', tone: v.openvpn?.state === 'active' ? 'ok' : 'bad' })
+  out.push({ label: t('health.openvpn'), value: v.openvpn?.state || t('health.not_detected'), tone: v.openvpn?.state === 'active' ? 'ok' : 'bad' })
   const sf = v.status_file
   out.push({ label: t('health.status_file'), value: sf?.ok ? t('health.readable') : (sf?.error || t('health.unreadable')), tone: sf?.ok ? 'ok' : 'bad' })
   if (v.helper?.active) {

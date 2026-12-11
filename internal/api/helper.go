@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
@@ -67,7 +69,24 @@ func revokeUserInPKI(c *gin.Context, store *db.Store, pk *pki.PKI, userID int, a
 
 // detectedServerPort is the port of the local OpenVPN server, used as the default for
 // client profiles when none was configured.
-func detectedReport() detect.Report { return detect.Run(detect.Options{}) }
+// kick is set by the router; it ends a revoked client's live session and describes the result.
+var kick = func(string) string { return "" }
+
+var (
+	reportMu   sync.Mutex
+	reportAt   time.Time
+	reportLast detect.Report
+)
+
+// cachedReport avoids re-running detection on every dashboard poll.
+func cachedReport() detect.Report {
+	reportMu.Lock()
+	defer reportMu.Unlock()
+	if time.Since(reportAt) > 30*time.Second {
+		reportLast, reportAt = detect.Run(detect.Options{}), time.Now()
+	}
+	return reportLast
+}
 
 func detectedServerPort() int {
 	r := detect.Run(detect.Options{})

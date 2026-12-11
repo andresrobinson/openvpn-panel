@@ -50,9 +50,18 @@ onMounted(async () => {
 
 const connectedNames = computed(() => new Set(conns.active.map((c: any) => c.common_name)))
 
+const showReplaced = ref(false)
+const stem = (cn: string) => cn.replace(/-r\d{8}$/, '')
+// A disabled user is "replaced" when a renewed successor (name-rYYYYMMDD) exists.
+const replacedIds = computed(() => {
+  const succ = new Set(store.users.filter((u: any) => /-r\d{8}$/.test(u.common_name) && u.enabled).map((u: any) => stem(u.common_name)))
+  return new Set(store.users.filter((u: any) => !u.enabled && succ.has(stem(u.common_name))).map((u: any) => u.id))
+})
+
 const rows = computed(() => {
   const needle = q.value.trim().toLowerCase()
   return store.users.filter((u: any) => {
+    if (!showReplaced.value && replacedIds.value.has(u.id)) return false
     if (statusFilter.value === 'active' && !u.enabled) return false
     if (statusFilter.value === 'disabled' && u.enabled) return false
     if (!needle) return true
@@ -134,7 +143,7 @@ async function revoke(u: any) {
   outcome.value = null
   try {
     const res: any = await store.revokeUser(u.id)
-    outcome.value = { name: u.common_name, notes: res.notes || [], connected: connectedNames.value.has(u.common_name), msg: '' }
+    outcome.value = { name: u.common_name, notes: res.notes || [], connected: (res.notes || []).some((n: string) => n.includes('still connected')), msg: '' }
   } catch (e: any) {
     error.value = e.message
   }
@@ -147,7 +156,7 @@ async function renew(u: any) {
   try {
     const res: any = await post(`/vpn/users/${u.id}/renew`)
     await store.fetchUsers()
-    outcome.value = { name: u.common_name, notes: [t('users.renewed_as', { name: res.new }), ...(res.notes || [])], connected: connectedNames.value.has(u.common_name), msg: '' }
+    outcome.value = { name: u.common_name, notes: [t('users.renewed_as', { name: res.new }), ...(res.notes || [])], connected: (res.notes || []).some((n: string) => n.includes('still connected')), msg: '' }
   } catch (e: any) {
     error.value = e.message
     await store.fetchUsers()
@@ -258,6 +267,9 @@ async function bulk(kind: 'disable' | 'delete') {
         <option value="active">{{ t('users.active') }}</option>
         <option value="disabled">{{ t('users.disabled') }}</option>
       </select>
+      <label v-if="replacedIds.size" class="flex items-center gap-2 text-xs text-slate-400">
+        <input type="checkbox" v-model="showReplaced" /> {{ t('users.show_replaced', { n: replacedIds.size }) }}
+      </label>
       <template v-if="selected.size">
         <span class="text-xs text-slate-400">{{ t('users.selected', { n: selected.size }) }}</span>
         <button @click="bulk('disable')" class="px-2 py-1 rounded text-xs bg-slate-700 text-slate-200 hover:bg-slate-600">{{ t('users.bulk_disable') }}</button>

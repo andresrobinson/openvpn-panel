@@ -104,7 +104,7 @@ func SetupShareRoutes(admin, public *gin.RouterGroup, store *db.Store, pk *pki.P
 		c.Header("Referrer-Policy", "no-referrer")
 		e, ok := shares.take(c.Param("token"))
 		if !ok {
-			store.Audit("", "ovpn_share_use", "", c.ClientIP(), "denied")
+			// Not audited: this route is public, so misses must not be able to flood the log.
 			c.JSON(http.StatusNotFound, gin.H{"error": "this link has expired or was already used"})
 			return
 		}
@@ -143,6 +143,10 @@ func SetupRenewRoute(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 			return
 		}
+		if !old.Enabled {
+			c.JSON(http.StatusConflict, gin.H{"error": "that user is disabled; enable it first if it should get a new certificate"})
+			return
+		}
 		newCN := renewedName(old.CommonName, time.Now())
 		hash, _ := store.VpnUserPasswordHash(oldID)
 		newID, err := store.VpnUserCreate(newCN, sql.NullString{String: hash, Valid: hash != ""})
@@ -151,6 +155,9 @@ func SetupRenewRoute(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			return
 		}
 		extra := map[string]any{"email": old.Email, "notes": old.Notes}
+		if old.ExpiresAt != "" {
+			extra["expires_at"] = old.ExpiresAt
+		}
 		if old.Username != "" {
 			extra["username"] = old.Username
 		}
@@ -168,6 +175,9 @@ func SetupRenewRoute(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 		}
 		store.CertRevokeAllForUser(oldID)
 		store.VpnUserSetEnabled(oldID, false)
+		if n := kick(old.CommonName); n != "" {
+			notes = append(notes, n)
+		}
 		audit(c, store, "vpn_user_renew", old.CommonName+" -> "+newCN, "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "renewed", "old": old.CommonName, "new": newCN, "new_id": newID, "notes": notes})
 	})

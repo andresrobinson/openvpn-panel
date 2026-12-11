@@ -62,7 +62,7 @@ func TestKillClientReportsErrorsAndPasswordPrompts(t *testing.T) {
 	if _, err := KillClient(addr, "bob"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("%v", err)
 	}
-	addr, _ = fakeMgmt(t, "", "ENTER PASSWORD:\n")
+	addr, _ = fakeMgmt(t, "", "ENTER PASSWORD:")
 	if _, err := KillClient(addr, "bob"); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Fatalf("%v", err)
 	}

@@ -34,7 +34,11 @@ async function exportCsv() {
   URL.revokeObjectURL(url)
 }
 
-watch(f, fetchLogs, { deep: true })
+let debounce: number | undefined
+watch(f, () => {
+  clearTimeout(debounce)
+  debounce = window.setTimeout(fetchLogs, 300)
+}, { deep: true })
 watch(autoRefresh, (v) => {
   if (v) {
     fetchLogs()

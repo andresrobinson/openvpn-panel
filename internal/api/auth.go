@@ -446,6 +446,9 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 		}
 		audit(c, store, "vpn_user_revoke", strconv.Itoa(id), "ok")
 		u, _ := store.VpnUserGet(id)
+		if n := kick(u.CommonName); n != "" {
+			notes = append(notes, n)
+		}
 		c.JSON(http.StatusOK, gin.H{"status": "revoked", "notes": notes, "common_name": u.CommonName})
 	})
 
