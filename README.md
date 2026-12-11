@@ -13,19 +13,26 @@ rough for daily use. This project tries to fill that gap.
 
 ## Features
 
-- **User management** — create, edit, enable/disable and delete VPN users
-- **Works next to your existing OpenVPN** — a guided Linux installer detects your
-  server and adds the panel as a separate service, read-only by default; it never
-  restarts OpenVPN or touches its certificates
-- **Certificate inventory from Easy-RSA** — reads `index.txt` and `issued/` without
-  ever opening the CA key (or let the panel run its own CA, if you choose to)
-- **One-click .ovpn download** — configs are built on the fly with the
-  certificate and key embedded, ready to import into any OpenVPN client
-- **Live connection monitoring** — active sessions with real and virtual
-  addresses, byte counters and cipher info
-- **Connection history** — every session is logged with duration and transfer
-- **Certificate inventory** — serials, fingerprints, expiry dates and status
-- **Admin auth** — own user database, TOTP two-factor, server-side logout, audit log
+- **Works next to your existing OpenVPN.** A guided Linux installer (`install.sh`) detects your
+  server and adds the panel as its own service. It never edits or restarts OpenVPN and starts
+  read-only; every step asks first, and everything it changes can be rolled back.
+- **Certificate inventory** from your Easy-RSA PKI (`index.txt`, `issued/`): serials,
+  fingerprints, expiry dates and status, without ever opening the CA key.
+- **Issue and revoke certificates (optional).** Create users, download ready-to-import `.ovpn`
+  files and revoke from the browser. The CA key stays with a separate root helper; every
+  revocation is checked against the CRL OpenVPN actually reads, and the CRL renews itself. Proved
+  on a throwaway PKI before it is enabled.
+- **Live monitoring and graphs.** Connected clients with addresses and byte counters, plus a
+  Usage page: traffic over time, users connected, top users, for 24 hours, 7 days or 30 days.
+  Connection history with duration and transfer.
+- **Secure by default.** Listens on `127.0.0.1` only. Two-factor (TOTP), password policy,
+  login lockout, server-side logout, audit log, security headers. Public HTTPS access is
+  released only when a security gate (based on OWASP ASVS Level 2 areas) passes.
+- **Firewall assistant (UFW).** Shows the current rules and proposes tagged ones; never enables
+  UFW or changes default policies.
+- **Updates.** An opt-in update check, and a verified update command (checksum, optional
+  signature) that backs up first and restores automatically if the new version fails.
+- **English and Russian interface.**
 
 ## Stack
 
@@ -197,6 +204,9 @@ The panel can *tell* you a new release exists, but it never installs anything by
 | Certificates page empty | the PKI directory was not confirmed in step 3, or `index.txt` is not readable by the service |
 | Panel refuses public access | run `-security-gate` (see above): it names each failed requirement |
 | Service will not start | `journalctl -u ovpn-panel -e` |
+| Usage graphs are empty | history is recorded from the first run of this version; connect a client and wait for the next 5-minute sample |
+| Certificate actions fail | `journalctl -u ovpn-panel-pki -e`, and *Settings → Certificate management* lists each failed check |
+| Revoked client still connected | revoking blocks the next connection; disconnect the current session on the server |
 | `install.sh` fails while building | re-run with `--keep-build` and check the output; needs outbound HTTPS to github.com, go.dev and nodejs.org |
 | Locked out of a bad 2FA setup | create another admin: `sudo -u ovpn-panel env ADMIN_PASSWORD=... /usr/local/bin/ovpn-panel -config /etc/ovpn-panel/panel.conf -create-admin NAME` |
 
@@ -311,33 +321,57 @@ Config-file only: `easyrsa_pki_dir` (existing PKI to read for inventory) and `se
 
 ## How It Works
 
-- The backend opens one persistent connection to the OpenVPN management
-  interface and routes commands through a single queue. This sidesteps the
-  limitation that the management interface accepts only one client at a time.
-- A watcher polls the OpenVPN status file (v3 format) for current clients and
-  byte counters. Even if the management interface is unreachable, monitoring
-  keeps working.
-- Certificates have three modes, chosen during setup: **read-only** (default; the
-  CA key is never loaded, certificates are listed from an existing Easy-RSA PKI),
-  **managed** (load a CA that lives in the panel's own `pki/` directory) and
-  **new** (create a CA, only when none exists). Issuing and revoking against an
-  existing Easy-RSA PKI is not implemented yet.
-- Client connection/disconnection can be hooked via the `client-connect` /
-  `client-disconnect` scripts if you want per-session history on top of what
-  the status file provides.
+- A watcher reads the OpenVPN **status file** (format 2 or 3, read-only) for current clients and
+  byte counters. The management interface is not required.
+- A **recorder** turns that into history: one row per session and a traffic sample every
+  5 minutes per client, kept for 90 days. It only starts recording when this version first runs,
+  so the Usage graphs fill in over time. Reading errors never close sessions.
+- **Certificates have four modes:** *read-only* (default: inventory only), *easyrsa* (issue and
+  revoke through the root helper in your existing Easy-RSA PKI), and for a brand-new VPN
+  server *managed* (load a CA in the panel's own directory) and *new* (create one, only when
+  none exists). A CA is never created unless you choose it.
+- **Revocation** (easyrsa mode) backs up the PKI state, revokes in Easy-RSA, regenerates the CRL,
+  copies it to the file OpenVPN reads and reads that back to confirm the serial is listed and the
+  CRL is signed and current. OpenVPN re-reads the CRL on each new connection, so no restart is
+  needed; an already-connected session is not cut off.
+- **Detection** resolves relative paths the way systemd starts OpenVPN (`--cd`) and marks
+  anything it cannot confirm, so the installer can ask you instead of guessing.
+
+## Security model
+
+- The web panel runs as an unprivileged, sandboxed service user (`ovpn-panel`). It cannot read
+  `private/` or `ca.key`.
+- Certificate work is done by a separate root service reachable only through a local socket whose
+  peer user id is checked by the kernel. It accepts a fixed set of actions with validated names,
+  never uses a shell, and runs sandboxed (`ProtectSystem=strict`, no network).
+- Sessions use server-side revocable tokens; logins are rate-limited and locked out after repeated
+  failures; TOTP codes cannot be replayed; every sensitive action is written to the audit log.
+- Public access needs HTTPS (TLS 1.2+) and a passing security gate, including two-factor for
+  every admin. The gate is a self-assessment of this panel's controls, **not a certification**,
+  and does not replace patching or hardening the host.
+- Updates are verified by checksum and, when the build embeds a release key, an Ed25519 signature.
+  The web UI never installs software.
 
 ## Project Layout
 
 ```
-cmd/server          panel entry point
+install.sh          one-file bootstrap: fetch source, build, run the guided installer
+cmd/server          panel entry point, installer commands, certificate helper service
 cmd/auth-verify     auth-user-pass-verify helper (optional)
+cmd/release-sign    keygen and signing tool for releases
 internal/api        HTTP handlers (Gin)
-internal/db         SQLite access, schema, migrations
-internal/pki        CA + certificate + CRL logic
-internal/mgmt       management interface gateway
-internal/monitor    status file watcher, traffic aggregation
+internal/db         SQLite access, schema, migrations, usage queries
+internal/detect     read-only detection of the OpenVPN installation
+internal/installer  guided install, update, access, certificate-management and rollback
+internal/easyrsa    root helper: issue, profile, revoke, CRL publishing, self-test
+internal/gate       public-access security gate
+internal/pki        PKI modes, inventory (index.txt), built-in CA
+internal/ufw        firewall assistant
+internal/update     release check, checksum and signature verification
+internal/monitor    status file watcher, session/traffic recorder
+internal/middleware auth, rate limiting, security headers, TOTP
+internal/security   password and name policy
 internal/ws         WebSocket hub
-internal/model      shared types
 web/                Vue 3 frontend
 hack/               sample status file for development
 ```
@@ -359,16 +393,19 @@ To test status-file parsing without a live VPN, use the sample file:
 
 ## Roadmap
 
-- [x] User CRUD, PKI, .ovpn generation
-- [x] Status file monitoring, connection history
-- [ ] auth-user-pass-verify integration with fallback cache
-- [x] Update check and guided, verified update with automatic rollback
-- [ ] Server reload/restart via management interface
-- [x] Audit log viewer
-- [x] TOTP 2FA for admin login
-- [x] Guided Linux installer, UFW assistant, gated public access
-- [ ] Issue/revoke through an existing Easy-RSA PKI (updates the CRL OpenVPN uses)
+- [x] User management, `.ovpn` generation, status-file monitoring, connection history
+- [x] Guided Linux installer with detection, UFW assistant and rollback
+- [x] TOTP 2FA, audit log, gated public HTTPS access
+- [x] Update check and verified update with automatic rollback
+- [x] Issue/revoke through an existing Easy-RSA PKI, with CRL confirmation and auto-renewal
+- [x] Usage graphs (traffic, users, top users)
 - [x] Docker Compose deployment
+- [ ] Disconnect a revoked client immediately (via the management interface)
+- [ ] Certificate renewal and expiry warnings
+- [ ] Dashboard health strip (service, CRL days left, helper status)
+- [ ] QR codes for 2FA setup and phone profiles
+- [ ] Server reload/restart (needs a maintenance-window design; not done on purpose)
+- [ ] auth-user-pass-verify integration with fallback cache
 - [ ] Multi-server support
 
 ## Windows Server

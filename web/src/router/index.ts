@@ -50,6 +50,12 @@ const routes = [
     meta: { requiresAuth: true, requiresSetup: true },
   },
   {
+    path: '/usage',
+    name: 'Usage',
+    component: () => import('../views/UsageView.vue'),
+    meta: { requiresAuth: true, requiresSetup: true },
+  },
+  {
     path: '/server',
     name: 'Server',
     component: () => import('../views/ServerView.vue'),

@@ -218,5 +218,22 @@
   "pkimgmt.enable": "Turn on certificate management",
   "pkimgmt.disable": "Turn off (back to read-only)",
   "pkimgmt.confirm_on": "Allow this panel to issue and revoke certificates in your OpenVPN PKI? Revoking blocks that client on its next connection.",
-  "settings.prefilled": "Some values were filled in from your OpenVPN server (port, protocol) and this server's hostname. Check that the host is the public name or IP your clients should use, then press Save."
+  "settings.prefilled": "Some values were filled in from your OpenVPN server (port, protocol) and this server's hostname. Check that the host is the public name or IP your clients should use, then press Save.",
+  "nav.usage": "Usage",
+  "usage.title": "Usage",
+  "usage.failed": "Could not load usage data.",
+  "usage.active_now": "Connected now",
+  "usage.peak": "Peak users",
+  "usage.sessions": "Sessions",
+  "usage.sessions_short": "sessions",
+  "usage.downloaded": "Downloaded by clients",
+  "usage.uploaded": "Uploaded by clients",
+  "usage.traffic": "Traffic",
+  "usage.download": "Download",
+  "usage.upload": "Upload",
+  "usage.connected_users": "Users connected",
+  "usage.users": "Users",
+  "usage.top": "Top users by traffic",
+  "usage.empty": "No data in this period yet.",
+  "usage.note": "History starts when the panel is first running with this version; the panel records a sample every 5 minutes per connected client and keeps 90 days."
 }

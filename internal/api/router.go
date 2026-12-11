@@ -45,6 +45,10 @@ func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatche
 		auditG.Use(middleware.AuthRequired())
 		SetupAuditRoutes(auditG, store)
 
+		usage := api.Group("/usage")
+		usage.Use(middleware.AuthRequired())
+		SetupUsageRoutes(usage, store, watcher)
+
 		upd := api.Group("/update")
 		upd.Use(middleware.AuthRequired())
 		SetupUpdateRoutes(upd, store, opts.Updates)

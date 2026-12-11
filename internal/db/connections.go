@@ -29,8 +29,9 @@ func (s *Store) ConnectionList(limit int) ([]model.Connection, error) {
 		limit = 100
 	}
 	rows, err := s.DB.Query(
-		`SELECT id, user_id, common_name, virtual_addr, real_addr, connected_at, disconnected_at,
-		 bytes_in, bytes_out, duration_seconds
+		`SELECT id, COALESCE(user_id, 0), common_name, COALESCE(virtual_addr, ''), COALESCE(real_addr, ''),
+		 connected_at, COALESCE(disconnected_at, ''), COALESCE(bytes_in, 0), COALESCE(bytes_out, 0),
+		 COALESCE(duration_seconds, 0)
 		 FROM connections ORDER BY connected_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err

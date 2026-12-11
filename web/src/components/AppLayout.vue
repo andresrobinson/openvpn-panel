@@ -13,6 +13,7 @@ const navItems = [
   { key: 'nav.users', path: '/users' },
   { key: 'nav.certificates', path: '/certificates' },
   { key: 'nav.connections', path: '/connections' },
+  { key: 'nav.usage', path: '/usage' },
   { key: 'nav.server', path: '/server' },
   { key: 'nav.logs', path: '/logs' },
   { key: 'nav.settings', path: '/settings' },

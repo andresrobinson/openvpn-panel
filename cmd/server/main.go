@@ -232,6 +232,9 @@ func main() {
 		return
 	}
 
+	// Keep connection history and traffic samples so the graphs have data.
+	go monitor.NewRecorder(store, watcher).Run(context.Background())
+
 	plan := planListen(*access, *addr, *tlsCert, *tlsKey, *publicHost, store)
 	if plan.Note != "" {
 		log.Println(plan.Note)
