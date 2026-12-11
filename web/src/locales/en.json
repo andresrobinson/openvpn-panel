@@ -183,5 +183,19 @@
   "security.totp_confirm": "Confirm and enable",
   "security.totp_enabled": "Two-factor enabled.",
   "security.totp_disable": "Disable two-factor",
-  "security.totp_disabled": "Two-factor disabled."
+  "security.totp_disabled": "Two-factor disabled.",
+
+  "update.title": "Updates",
+  "update.current": "Installed version",
+  "update.available": "New version available",
+  "update.notes": "release notes",
+  "update.up_to_date": "You are up to date",
+  "update.dev_build": "Development build: cannot compare; latest release is",
+  "update.how": "Install it from the server shell:",
+  "update.unsigned": "This build cannot verify release signatures; the installer will ask you to confirm before using an unsigned release.",
+  "update.check": "Check for updates",
+  "update.checking": "Checking...",
+  "update.failed": "The check failed.",
+  "update.auto": "Check automatically once a day",
+  "update.privacy": "A check is one anonymous request to the release server; nothing about this server is sent. Updates are never installed from the web UI."
 }

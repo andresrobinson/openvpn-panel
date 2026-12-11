@@ -8,12 +8,14 @@ import (
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
+	"github.com/cptn73m0/openvpn-panel/internal/update"
 	"github.com/cptn73m0/openvpn-panel/internal/ws"
 )
 
 // RouterOptions carries deployment facts the router needs.
 type RouterOptions struct {
-	TLS bool // the panel itself terminates TLS (enables HSTS)
+	TLS     bool            // the panel itself terminates TLS (enables HSTS)
+	Updates *update.Checker // optional: release checker (nil disables the endpoints' network use)
 }
 
 func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatcher, hub *ws.Hub, mgmtAddr, version string, opts RouterOptions) *gin.Engine {
@@ -42,6 +44,10 @@ func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatche
 		auditG := api.Group("/audit")
 		auditG.Use(middleware.AuthRequired())
 		SetupAuditRoutes(auditG, store)
+
+		upd := api.Group("/update")
+		upd.Use(middleware.AuthRequired())
+		SetupUpdateRoutes(upd, store, opts.Updates)
 
 		inv := api.Group("/inventory")
 		inv.Use(middleware.AuthRequired())

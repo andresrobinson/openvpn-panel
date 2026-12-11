@@ -6,6 +6,7 @@ package installer
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -13,10 +14,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
+	"github.com/cptn73m0/openvpn-panel/internal/update"
 )
 
 const (
@@ -42,6 +45,10 @@ type Env struct {
 	IsRoot  bool
 	GOOS    string
 	HTTPGet func(url string) (int, error)
+	GOARCH  string
+	PubKey  string // release-signing key; empty = releases cannot be authenticated
+	Fetch   func(ctx context.Context, url string, max int64) ([]byte, error)
+	Latest  func(ctx context.Context) (update.Release, error)
 	// Answer, when set, supplies answers instead of the terminal (used by tests).
 	Answer func(prompt, def string, yesNo bool) string
 	// ReadSecret reads a password without echo; nil uses stty.
@@ -60,7 +67,7 @@ func NewEnv(assume bool) Env {
 			return string(out), err
 		},
 		In: bufio.NewReader(os.Stdin), Out: os.Stdout, Self: self, Assume: assume,
-		IsRoot: os.Geteuid() == 0, GOOS: goos(),
+		IsRoot: os.Geteuid() == 0, GOOS: goos(), GOARCH: runtime.GOARCH, PubKey: update.PublicKey,
 		HTTPGet: func(url string) (int, error) {
 			c := &http.Client{Timeout: 5 * time.Second}
 			if strings.HasPrefix(url, "https://127.0.0.1") {

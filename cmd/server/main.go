@@ -17,10 +17,12 @@ import (
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
 	"github.com/cptn73m0/openvpn-panel/internal/gate"
+	"github.com/cptn73m0/openvpn-panel/internal/installer"
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
 	"github.com/cptn73m0/openvpn-panel/internal/service"
+	"github.com/cptn73m0/openvpn-panel/internal/update"
 	"github.com/cptn73m0/openvpn-panel/internal/ws"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -33,11 +35,18 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "TLS certificate (PEM) for public access")
 	tlsKey := flag.String("tls-key", "", "TLS private key (PEM) for public access")
 	publicHost := flag.String("public-host", "", "public hostname the TLS certificate must cover")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	updateRepo := flag.String("update-repo", update.DefaultRepo, "GitHub owner/name used by the update check")
 	detectOnly := flag.Bool("detect", false, "print what was detected about the local OpenVPN installation (read-only) and exit")
 	gateOnly := flag.Bool("security-gate", false, "evaluate the public-access security gate, print the result and exit (code 1 if it fails)")
 	installMode := flag.Bool("install", false, "run the guided Linux installer")
 	rollback := flag.Bool("install-rollback", false, "undo the changes recorded by the installer (all, or one by one)")
 	installAccess := flag.Bool("install-access", false, "review or change who can reach the panel (public access is gated)")
+	installUpdate := flag.Bool("install-update", false, "install a newer, verified release (downloads the latest unless -update-file is given)")
+	updateFile := flag.String("update-file", "", "install-update: use this binary instead of downloading")
+	updateSHA := flag.String("update-sha256", "", "install-update: expected SHA-256 of -update-file")
+	updateUnsigned := flag.Bool("update-allow-unsigned", false, "install-update: accept a release this build cannot authenticate")
+	updateForce := flag.Bool("update-force", false, "install-update: allow reinstalling the same or an older version")
 	assumeYes := flag.Bool("yes", false, "installer: take the recommended answer to every question (never accepts risky defaults)")
 	dbPath := flag.String("db", "panel.db", "path to sqlite database")
 	pkiDir := flag.String("pki", "pki", "path to pki directory")
@@ -71,6 +80,8 @@ func main() {
 		"tls_key":    tlsKey,
 		"tls-key":    tlsKey,
 		"public_host": publicHost,
+		"update_repo": updateRepo,
+		"update-repo": updateRepo,
 		"easyrsa_pki_dir":  &easyrsaDir,
 		"server_cert_name": &serverCertName,
 		"installed_by":     &installedBy,
@@ -83,12 +94,18 @@ func main() {
 		resolvePaths(dbPath, pkiDir, statusFile)
 	}
 
+	if *showVersion {
+		fmt.Println(Version)
+		return
+	}
 	if *detectOnly {
 		json.NewEncoder(os.Stdout).Encode(detect.Run(detect.Options{}))
 		return
 	}
-	if *installMode || *rollback || *installAccess {
-		runInstaller(*installMode, *rollback, *installAccess, *assumeYes)
+	if *installMode || *rollback || *installAccess || *installUpdate {
+		runInstaller(*installMode, *rollback, *installAccess, *installUpdate, *assumeYes, installer.UpdateOptions{
+			File: *updateFile, SHA256: *updateSHA, AllowUnsigned: *updateUnsigned, Force: *updateForce, Repo: *updateRepo,
+		})
 		return
 	}
 
@@ -201,7 +218,13 @@ func main() {
 	hub := ws.NewHub()
 	go hub.Run()
 
-	r := api.SetupRouter(store, pk, watcher, hub, *mgmtAddr, Version, api.RouterOptions{TLS: plan.TLS})
+	if !update.ValidRepo(*updateRepo) {
+		log.Fatalf("invalid -update-repo %q (expected owner/name)", *updateRepo)
+	}
+	checker := update.NewChecker(*updateRepo, Version)
+	go autoUpdateCheck(store, checker)
+
+	r := api.SetupRouter(store, pk, watcher, hub, *mgmtAddr, Version, api.RouterOptions{TLS: plan.TLS, Updates: checker})
 	r.GET("/ws", hub.GinHandler)
 	serveWeb(r, *webDir)
 
@@ -234,6 +257,20 @@ func main() {
 	fmt.Println("listening on", *addr, map[bool]string{true: "(https)", false: "(http)"}[plan.TLS])
 	if err := serve(newServer(plan, r), plan, *tlsCert, *tlsKey); err != nil {
 		log.Fatalf("serve: %v", err)
+	}
+}
+
+// autoUpdateCheck looks for a new release once a day, but only when an admin switched
+// "check for updates" on in Settings. It never installs anything.
+func autoUpdateCheck(store *db.Store, c *update.Checker) {
+	for {
+		time.Sleep(time.Minute)
+		if on, _ := store.SettingsGet("update_check"); on == "on" && time.Since(c.Last().CheckedAt) > 24*time.Hour {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			c.Check(ctx)
+			cancel()
+		}
+		time.Sleep(59 * time.Minute)
 	}
 }
 

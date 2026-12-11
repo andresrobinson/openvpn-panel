@@ -6,12 +6,14 @@ import (
 	"github.com/cptn73m0/openvpn-panel/internal/installer"
 )
 
-func runInstaller(install, rollback, access, yes bool) {
+func runInstaller(install, rollback, access, doUpdate, yes bool, uo installer.UpdateOptions) {
 	env := installer.NewEnv(yes)
 	var err error
 	switch {
 	case rollback:
 		err = installer.Rollback(env)
+	case doUpdate:
+		err = installer.Update(env, uo)
 	case access:
 		err = installer.SetAccess(env)
 	case install:

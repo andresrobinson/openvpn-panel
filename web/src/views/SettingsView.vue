@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
 import { useI18n } from '../composables/useI18n'
 
-const { get, put } = useApi()
+const { get, put, post } = useApi()
 const { t } = useI18n()
 const settings = ref<Record<string, string>>({})
 
@@ -11,7 +11,7 @@ onMounted(async () => {
   settings.value = await get('/settings/')
 })
 
-const editable = ['server_host', 'server_port', 'protocol', 'dns_servers']
+const editable = ['server_host', 'server_port', 'protocol', 'dns_servers', 'update_check']
 
 async function save() {
   // Only the fields shown here may be written; the server rejects anything else.
@@ -83,7 +83,27 @@ async function disableTotp() {
   }
 }
 
-onMounted(loadSecurity)
+// --- updates: check only; installing is a deliberate root action -----------------
+const upd = ref<any>({})
+const updBusy = ref(false)
+
+async function loadUpdate() {
+  try { upd.value = await get('/update/') } catch {}
+}
+
+async function checkUpdate() {
+  updBusy.value = true
+  try { upd.value = await post('/update/check') } catch { upd.value = { ...upd.value, error: t('update.failed') } }
+  finally { updBusy.value = false }
+}
+
+async function toggleAutoCheck(ev: Event) {
+  const on = (ev.target as HTMLInputElement).checked
+  settings.value.update_check = on ? 'on' : 'off'
+  await put('/settings/', { update_check: settings.value.update_check })
+}
+
+onMounted(() => { loadSecurity(); loadUpdate() })
 </script>
 
 <template>
@@ -136,6 +156,33 @@ onMounted(loadSecurity)
           {{ t('settings.save') }}
         </button>
       </div>
+    </div>
+
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
+      <h2 class="text-sm font-semibold text-slate-200 mb-4">{{ t('update.title') }}</h2>
+      <p class="text-xs text-slate-400 mb-3">{{ t('update.current') }}: <span class="text-slate-200">{{ upd.current || '?' }}</span></p>
+      <p v-if="upd.error" class="text-xs text-red-400 mb-3">{{ upd.error }}</p>
+      <p v-else-if="upd.available" class="text-xs text-green-400 mb-3">
+        {{ t('update.available') }}: {{ upd.latest }}
+        <a v-if="upd.url" :href="upd.url" target="_blank" rel="noopener noreferrer" class="underline ml-1">{{ t('update.notes') }}</a>
+      </p>
+      <p v-else-if="upd.latest && upd.comparable" class="text-xs text-slate-400 mb-3">{{ t('update.up_to_date') }} ({{ upd.latest }})</p>
+      <p v-else-if="upd.latest" class="text-xs text-yellow-400 mb-3">{{ t('update.dev_build') }} ({{ upd.latest }})</p>
+      <p v-if="upd.available" class="text-xs text-slate-400 mb-3">
+        {{ t('update.how') }} <code class="text-cyan-300">sudo ovpn-panel -install-update</code>
+      </p>
+      <p v-if="!upd.signed" class="text-xs text-yellow-400 mb-3">{{ t('update.unsigned') }}</p>
+      <div class="flex items-center gap-4">
+        <button @click="checkUpdate" :disabled="updBusy"
+          class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 disabled:opacity-50 transition-colors">
+          {{ updBusy ? t('update.checking') : t('update.check') }}
+        </button>
+        <label class="flex items-center gap-2 text-xs text-slate-400">
+          <input type="checkbox" :checked="settings.update_check === 'on'" @change="toggleAutoCheck" class="rounded" />
+          {{ t('update.auto') }}
+        </label>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-3">{{ t('update.privacy') }}</p>
     </div>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
