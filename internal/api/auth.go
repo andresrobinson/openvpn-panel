@@ -488,6 +488,9 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 					port = 1194
 				}
 			}
+			if proto == "" {
+				proto = detectedServerProto()
+			}
 			profile, err := ext.Profile(u.CommonName, pki.ProfileOptions{Host: host, Port: port, Proto: proto})
 			if err != nil {
 				audit(c, store, "ovpn_download", strconv.Itoa(id), "failed")

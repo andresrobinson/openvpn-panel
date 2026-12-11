@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
@@ -69,4 +70,10 @@ func detectedServerPort() int {
 	r := detect.Run(detect.Options{})
 	n, _ := strconv.Atoi(r.Config.Port.Value)
 	return n
+}
+
+// detectedServerProto is the protocol of the local OpenVPN server ("udp" or "tcp").
+func detectedServerProto() string {
+	p := detect.Run(detect.Options{}).Config.Proto.Value
+	return strings.TrimSuffix(strings.ToLower(p), "6")
 }

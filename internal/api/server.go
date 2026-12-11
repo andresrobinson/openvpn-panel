@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,10 @@ func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr, version st
 			"pki_dir":     d.PKI.Dir.Value,
 			"os":          d.OS.Value,
 			"managed":     false, // this panel never reloads or restarts OpenVPN
+		}
+		// A fully qualified hostname is a reasonable guess for the address clients use.
+		if strings.Contains(hostname, ".") {
+			info["suggested_host"] = hostname
 		}
 		if a.MgmtAddr != "" {
 			info["management"] = a.MgmtAddr

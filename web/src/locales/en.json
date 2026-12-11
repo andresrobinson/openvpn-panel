@@ -217,5 +217,6 @@
   "pkimgmt.unreachable": "The certificate helper is installed but not answering. Check or reinstall with:",
   "pkimgmt.enable": "Turn on certificate management",
   "pkimgmt.disable": "Turn off (back to read-only)",
-  "pkimgmt.confirm_on": "Allow this panel to issue and revoke certificates in your OpenVPN PKI? Revoking blocks that client on its next connection."
+  "pkimgmt.confirm_on": "Allow this panel to issue and revoke certificates in your OpenVPN PKI? Revoking blocks that client on its next connection.",
+  "settings.prefilled": "Some values were filled in from your OpenVPN server (port, protocol) and this server's hostname. Check that the host is the public name or IP your clients should use, then press Save."
 }

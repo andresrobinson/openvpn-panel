@@ -8,11 +8,19 @@ const { t } = useI18n()
 const settings = ref<Record<string, string>>({})
 
 const srv = ref<any>({})
+const prefilled = ref(false)
 const canSign = ref(true)
 
 onMounted(async () => {
   settings.value = await get('/settings/')
   try { srv.value = await get('/server/info') } catch {}
+  // Offer what was detected for anything not set yet; nothing is saved until you press Save.
+  const s = settings.value
+  const d: string[] = []
+  if (!s.server_port && srv.value.port) { s.server_port = String(srv.value.port); d.push('port') }
+  if (!s.protocol && srv.value.proto) { s.protocol = detectedProto(); d.push('protocol') }
+  if (!s.server_host && srv.value.suggested_host) { s.server_host = srv.value.suggested_host; d.push('host') }
+  prefilled.value = d.length > 0
   try { canSign.value = !!(await get('/setup/status')).pki?.can_sign } catch {}
 })
 
@@ -146,6 +154,7 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
       <h2 class="text-sm font-semibold text-slate-200 mb-1">{{ t('settings.client_title') }}</h2>
       <p class="text-xs text-slate-400 mb-3">{{ t('settings.client_help') }}</p>
       <p v-if="!canSign" class="text-xs text-yellow-400 mb-3">{{ t('settings.client_readonly') }}</p>
+      <p v-if="prefilled" class="text-xs text-cyan-300 mb-3">{{ t('settings.prefilled') }}</p>
       <div class="space-y-4">
         <div>
           <label class="block text-xs text-slate-400 mb-1">{{ t('settings.server_host') }}</label>

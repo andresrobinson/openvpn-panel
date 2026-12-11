@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
 )
@@ -154,8 +155,16 @@ panel_uid = %s
 		return fmt.Errorf("restart panel: %v %s", err, strings.TrimSpace(out))
 	}
 	if e.HTTPGet != nil {
-		if code, err := e.HTTPGet(e.healthURL()); err != nil || code != 200 {
-			return fmt.Errorf("the panel did not come back (status %d, %v): check `journalctl -u %s`; undo with -install-rollback", code, err, ServiceName)
+		var code int
+		var err error
+		for i := 0; i < 30; i++ { // the panel needs a few seconds to start
+			if code, err = e.HTTPGet(e.healthURL()); err == nil && code == 200 {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if err != nil || code != 200 {
+			return fmt.Errorf("the panel did not come back within 30 seconds (status %d, %v): check `journalctl -u %s`; undo with -install-rollback", code, err, ServiceName)
 		}
 	}
 	e.say("  ✓ the panel is back and uses the helper")
