@@ -78,7 +78,10 @@ else
   say "Downloading Go $GO_FALLBACK (temporary, removed afterwards)"
   f="go${GO_FALLBACK}.linux-${GOARCH}.tar.gz"
   fetch -o "$f" "https://go.dev/dl/$f"
-  want="$(fetch "https://go.dev/dl/?mode=json&include=all" | tr ',' '\n' | grep -A0 -B8 "\"filename\": *\"$f\"" | grep '"sha256"' | head -1 | sed 's/.*: *"\([0-9a-f]*\)".*/\1/')"
+  # each file is one flat JSON object; flatten, split per object, pick the one for our file
+  want="$(fetch "https://go.dev/dl/?mode=json&include=all" | tr -d ' \n\t' | tr '}' '\n' \
+          | grep "\"filename\":\"$f\"" | head -n1 | sed 's/.*"sha256":"\([0-9a-f]\{64\}\)".*/\1/')"
+  [[ "$want" =~ ^[0-9a-f]{64}$ ]] || want=""
   [ -n "$want" ] || die "could not look up the Go checksum"
   echo "$want  $f" | sha256sum -c - >/dev/null || die "Go download failed its checksum"
   tar -C "$BUILD" -xzf "$f" && rm -f "$f"
