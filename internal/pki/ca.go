@@ -28,8 +28,12 @@ type PKI struct {
 	CAKey   *rsa.PrivateKey
 	CACert  *x509.Certificate
 
-	mu   sync.RWMutex // guards CAKey, CACert and mode
+	mu   sync.RWMutex // guards CAKey, CACert, mode and ext
 	mode Mode
+	ext  External // set in Easy-RSA mode
+
+	// HelperSocket is where the certificate helper listens (empty = not installed).
+	HelperSocket string
 }
 
 func NewPKI(baseDir string) *PKI {

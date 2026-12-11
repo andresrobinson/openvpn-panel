@@ -111,7 +111,31 @@ async function toggleAutoCheck(ev: Event) {
   await put('/settings/', { update_check: settings.value.update_check })
 }
 
-onMounted(() => { loadSecurity(); loadUpdate() })
+// --- certificate management (Easy-RSA helper) ------------------------------------
+const pkiSt = ref<any>({})
+const pkiMsg = ref('')
+const pkiBusy = ref(false)
+
+async function loadPki() {
+  try { pkiSt.value = await get('/setup/status') } catch {}
+}
+
+async function setPki(mode: string) {
+  if (mode === 'easyrsa' && !confirm(t('pkimgmt.confirm_on'))) return
+  pkiBusy.value = true
+  pkiMsg.value = ''
+  const res = await fetch('/api/setup/pki-mode', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+    body: JSON.stringify({ mode }),
+  })
+  const data = await res.json().catch(() => ({}))
+  pkiMsg.value = res.ok ? '' : data.error || res.statusText
+  pkiBusy.value = false
+  await loadPki()
+}
+
+onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
 </script>
 
 <template>
@@ -166,6 +190,41 @@ onMounted(() => { loadSecurity(); loadUpdate() })
           class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors"
         >
           {{ t('settings.save') }}
+        </button>
+      </div>
+    </div>
+
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
+      <h2 class="text-sm font-semibold text-slate-200 mb-1">{{ t('pkimgmt.title') }}</h2>
+      <p class="text-xs text-slate-400 mb-3">{{ t('pkimgmt.help') }}</p>
+      <p class="text-xs mb-3">
+        {{ t('pkimgmt.mode') }}:
+        <span class="px-2 py-0.5 rounded"
+          :class="pkiSt.pki?.mode === 'easyrsa' ? 'bg-green-900 text-green-300' : 'bg-slate-700 text-slate-200'">
+          {{ pkiSt.pki?.mode === 'easyrsa' ? t('pkimgmt.on') : pkiSt.pki?.mode === 'readonly' ? t('pkimgmt.readonly') : pkiSt.pki?.mode }}
+        </span>
+      </p>
+      <p v-if="pkiMsg" class="text-xs text-red-400 mb-3">{{ pkiMsg }}</p>
+      <ul v-if="pkiSt.helper?.checks" class="text-xs mb-3 space-y-1">
+        <li v-for="c in pkiSt.helper.checks" :key="c.name" :class="c.ok ? 'text-slate-400' : 'text-red-400'">
+          {{ c.ok ? '✓' : '✗' }} {{ c.name }}<span v-if="!c.ok && c.detail"> — {{ c.detail }}</span>
+        </li>
+      </ul>
+      <p v-if="pkiSt.pki?.mode !== 'easyrsa' && !pkiSt.helper?.configured" class="text-xs text-slate-400 mb-3">
+        {{ t('pkimgmt.install') }} <code class="text-cyan-300">sudo ovpn-panel -install-managed</code>
+      </p>
+      <p v-else-if="pkiSt.helper?.error" class="text-xs text-yellow-400 mb-3">
+        {{ t('pkimgmt.unreachable') }} <code class="text-cyan-300">sudo ovpn-panel -install-managed</code>
+      </p>
+      <div class="flex gap-3">
+        <button v-if="pkiSt.pki?.mode !== 'easyrsa' && pkiSt.helper?.configured && !pkiSt.helper?.error"
+          @click="setPki('easyrsa')" :disabled="pkiBusy"
+          class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 disabled:opacity-50 transition-colors">
+          {{ t('pkimgmt.enable') }}
+        </button>
+        <button v-if="pkiSt.pki?.mode === 'easyrsa'" @click="setPki('readonly')" :disabled="pkiBusy"
+          class="px-4 py-2 rounded bg-slate-600 text-white text-sm hover:bg-slate-500 disabled:opacity-50 transition-colors">
+          {{ t('pkimgmt.disable') }}
         </button>
       </div>
     </div>

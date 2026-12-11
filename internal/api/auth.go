@@ -343,6 +343,24 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			}
 		}
 
+		if ext := pk.External(); ext != nil {
+			// Easy-RSA mode: the helper issues the certificate; the key stays on the server
+			// and is only ever delivered inside the .ovpn profile.
+			cc, err := ext.Issue(req.CommonName)
+			if err != nil {
+				store.VpnUserDelete(id)
+				audit(c, store, "vpn_user_create", req.CommonName, "failed")
+				helperError(c, err)
+				return
+			}
+			syncFromHelper(store, ext)
+			audit(c, store, "vpn_user_create", req.CommonName, "ok")
+			c.JSON(http.StatusCreated, gin.H{
+				"id": id, "common_name": req.CommonName, "serial_hex": cc.SerialHex, "fingerprint": cc.Fingerprint,
+			})
+			return
+		}
+
 		certPEM, keyPEM, serialHex, fingerprint, expiresAt, err := pk.GenerateClientCert(req.CommonName)
 		if err != nil {
 			fail("cert generation failed")
@@ -401,6 +419,9 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 	r.DELETE("/:id", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
+		if !revokeUserInPKI(c, store, pk, id, "vpn_user_delete") {
+			return
+		}
 		if err := store.CertRevokeAllForUser(id); err != nil {
 			serverError(c, err)
 			return
@@ -415,6 +436,9 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 	r.POST("/:id/revoke", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
+		if !revokeUserInPKI(c, store, pk, id, "vpn_user_revoke") {
+			return
+		}
 		if err := store.CertRevokeAllForUser(id); err != nil {
 			serverError(c, err)
 			return
@@ -449,6 +473,31 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 		if !u.Enabled {
 			c.JSON(http.StatusForbidden, gin.H{"error": "user disabled"})
+			return
+		}
+
+		if ext := pk.External(); ext != nil {
+			host, _ := store.SettingsGet("server_host")
+			portStr, _ := store.SettingsGet("server_port")
+			proto, _ := store.SettingsGet("protocol")
+			port := parseInt(portStr)
+			if port == 0 {
+				if d := detectedServerPort(); d != 0 {
+					port = d
+				} else {
+					port = 1194
+				}
+			}
+			profile, err := ext.Profile(u.CommonName, pki.ProfileOptions{Host: host, Port: port, Proto: proto})
+			if err != nil {
+				audit(c, store, "ovpn_download", strconv.Itoa(id), "failed")
+				helperError(c, err)
+				return
+			}
+			audit(c, store, "ovpn_download", strconv.Itoa(id), "ok")
+			c.Header("Content-Type", "application/x-openvpn-profile")
+			c.Header("Content-Disposition", "attachment; filename=\""+safeFileName(u.CommonName)+".ovpn\"")
+			c.Data(http.StatusOK, "application/x-openvpn-profile", profile)
 			return
 		}
 
@@ -492,4 +541,13 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 		c.Header("Content-Disposition", "attachment; filename=\""+name+".ovpn\"")
 		c.Data(http.StatusOK, "application/x-openvpn-profile", ovpn)
 	})
+}
+
+func safeFileName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '"' || r == '\\' || r < 32 {
+			return '_'
+		}
+		return r
+	}, s)
 }

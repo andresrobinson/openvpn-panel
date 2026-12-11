@@ -207,5 +207,15 @@
   "settings.client_title": "Client configuration (.ovpn files)",
   "settings.client_help": "What the panel writes into the client files it generates: the address clients connect to (host), the port and protocol, and the DNS servers pushed to them. The host is the public name or IP of this VPN server, for example vpn.example.com. Port and protocol should match your OpenVPN server.",
   "settings.client_readonly": "Not used right now: the panel is in read-only certificate mode and does not generate client files. Your existing OpenVPN server and its clients are not affected by these values.",
-  "settings.protocol_detected": "Same as the server"
+  "settings.protocol_detected": "Same as the server",
+  "pkimgmt.title": "Certificate management",
+  "pkimgmt.mode": "Status",
+  "pkimgmt.on": "On: this panel can issue and revoke certificates",
+  "pkimgmt.readonly": "Off: read-only (inventory only)",
+  "pkimgmt.help": "When on, creating a user issues a certificate in your Easy-RSA PKI, a .ovpn file can be downloaded, and revoking updates the CRL that OpenVPN reads. The CA key stays with a separate root service; the panel never sees it. Existing clients and their files keep working.",
+  "pkimgmt.install": "To turn this on, run on the server:",
+  "pkimgmt.unreachable": "The certificate helper is installed but not answering. Check or reinstall with:",
+  "pkimgmt.enable": "Turn on certificate management",
+  "pkimgmt.disable": "Turn off (back to read-only)",
+  "pkimgmt.confirm_on": "Allow this panel to issue and revoke certificates in your OpenVPN PKI? Revoking blocks that client on its next connection."
 }

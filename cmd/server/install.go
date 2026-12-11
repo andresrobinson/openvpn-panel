@@ -23,3 +23,9 @@ func runInstaller(install, rollback, access, doUpdate, yes bool, uo installer.Up
 		log.Fatalf("installer: %v", err)
 	}
 }
+
+func runInstallManaged(yes bool) {
+	if err := installer.EnableManaged(installer.NewEnv(yes)); err != nil {
+		log.Fatalf("installer: %v", err)
+	}
+}

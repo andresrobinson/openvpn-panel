@@ -93,7 +93,7 @@ func Install(e Env) error {
 	} else {
 		e.say("  3) Create a new PKI  -- not offered: a PKI already exists")
 	}
-	e.say("  4) Let the panel manage the detected PKI (issue/revoke) -- not available yet")
+	e.say("  4) Let the panel issue/revoke certificates in the detected PKI -- install read-only now, then run: sudo ovpn-panel -install-managed")
 	choice := e.ask("Choice", "1")
 	switch choice {
 	case "1":

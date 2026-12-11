@@ -16,6 +16,12 @@ func SyncInventory(store *db.Store, pkiDir string) (added, updated int, err erro
 	if err != nil {
 		return 0, 0, err
 	}
+	return SyncEntries(store, entries)
+}
+
+// SyncEntries mirrors already-read PKI entries (from the files, or from the certificate
+// helper) into the panel database.
+func SyncEntries(store *db.Store, entries []pki.IndexEntry) (added, updated int, err error) {
 	serverCN, _ := store.SettingsGet("server_cert_name")
 
 	inv := make([]db.InventoryEntry, 0, len(entries))

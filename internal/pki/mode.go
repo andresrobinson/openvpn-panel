@@ -23,7 +23,7 @@ var ErrNoCA = errors.New("PKI is read-only: no CA is loaded")
 
 func ParseMode(s string) (Mode, bool) {
 	switch Mode(s) {
-	case ModeReadOnly, ModeManaged, ModeNew:
+	case ModeReadOnly, ModeManaged, ModeNew, ModeEasyRSA:
 		return Mode(s), true
 	}
 	return "", false
@@ -43,7 +43,7 @@ func (p *PKI) Mode() Mode {
 func (p *PKI) CanSign() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.CACert != nil && p.CAKey != nil
+	return p.ext != nil || (p.CACert != nil && p.CAKey != nil)
 }
 
 // CAExists reports whether ca.crt is already present in the PKI directory.
@@ -55,6 +55,12 @@ func (p *PKI) CAExists() bool {
 // Apply switches the PKI to the given mode. It never touches an existing CA unless
 // the mode is managed (read only), and creates one only for ModeNew.
 func (p *PKI) Apply(mode Mode, passphrase string) error {
+	if mode == ModeEasyRSA {
+		return errors.New("easyrsa mode needs a helper connection: use UseExternal")
+	}
+	p.mu.Lock()
+	p.ext = nil
+	p.mu.Unlock()
 	switch mode {
 	case ModeReadOnly:
 		p.mu.Lock()

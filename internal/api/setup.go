@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
+	"github.com/cptn73m0/openvpn-panel/internal/easyrsa"
 	"github.com/cptn73m0/openvpn-panel/internal/deploy"
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
@@ -44,6 +45,7 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 				"ca_present": pk.CAExists(),
 				"can_sign":   pk.CanSign(),
 			},
+			"helper": helperInfo(pk),
 		})
 	})
 
@@ -64,7 +66,26 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		}
 		mode, ok := pki.ParseMode(req.Mode)
 		if !ok {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be readonly, managed or new"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be readonly, managed, new or easyrsa"})
+			return
+		}
+		if mode == pki.ModeEasyRSA {
+			if pk.HelperSocket == "" {
+				c.JSON(http.StatusConflict, gin.H{"error": "the certificate helper is not installed: run `sudo ovpn-panel -install-managed` on the server", "code": "helper_missing"})
+				return
+			}
+			client := easyrsa.NewClient(pk.HelperSocket)
+			if err := pk.UseExternal(client); err != nil {
+				c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "helper_unavailable"})
+				return
+			}
+			if err := store.SettingsSet("pki_mode", string(pki.ModeEasyRSA)); err != nil {
+				serverError(c, err)
+				return
+			}
+			syncFromHelper(store, pk.External())
+			audit(c, store, "pki_mode", "easyrsa", "ok")
+			c.JSON(http.StatusOK, gin.H{"status": "ok", "mode": mode, "can_sign": pk.CanSign()})
 			return
 		}
 		if mode == pki.ModeNew && pk.CAExists() {
@@ -278,4 +299,18 @@ func errStr(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+// helperInfo describes the certificate helper for the Settings page.
+func helperInfo(pk *pki.PKI) gin.H {
+	if pk.HelperSocket == "" {
+		return gin.H{"configured": false}
+	}
+	info := gin.H{"configured": true, "active": pk.External() != nil}
+	checks, err := easyrsa.NewClient(pk.HelperSocket).StatusChecks()
+	if err != nil {
+		info["error"] = err.Error()
+	} else {
+		info["checks"] = checks
+	}
+	return info
 }

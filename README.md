@@ -209,8 +209,40 @@ on is a set of separate, reversible choices, not one switch:
 |---|---|
 | Use the panel safely from anywhere | Keep local access and use an SSH tunnel (recommended), or go public: turn on two-factor for **every** admin in *Settings*, put a TLS certificate on the server, then `sudo ovpn-panel -install-access`. It is released only when the security gate passes. |
 | Keep the data safe | Back up `/var/lib/ovpn-panel/panel.db`; `sudo bash install.sh --update` also backs it up automatically. |
-| Create or revoke certificates from the panel | **Not available yet for an existing Easy-RSA PKI.** The panel only lists certificates; revoke and issue stay in Easy-RSA on the server. This needs a separate, carefully tested step (it must update the CRL OpenVPN actually uses and needs a maintenance window), so the panel does not do it today. |
+| Create or revoke certificates from the panel | `sudo ovpn-panel -install-managed` (see below). Optional; the panel stays read-only until you do it. |
 | Let the panel run its own PKI | Only for a *new* VPN server with no PKI: choose "new PKI" in the installer. It is not meant for a server that already has Easy-RSA. |
+
+**Issuing and revoking certificates (optional)**
+
+```
+sudo ovpn-panel -install-managed
+```
+
+This lets the panel create client certificates, hand out `.ovpn` files and revoke users **in your
+existing Easy-RSA PKI**, without ever giving the web panel the CA key:
+
+- A small **root service** (`ovpn-panel-pki`) does the Easy-RSA work. The panel talks to it over a
+  local socket that only the panel's own user may open. The helper accepts a fixed set of actions
+  (issue, profile, revoke, inventory, refresh CRL), validates every name, and never uses a shell.
+- **Before anything changes it runs a self-test** on a brand-new throwaway PKI in a temp folder:
+  issue, build a profile, revoke, publish the CRL, and check the revoked certificate is listed in
+  the CRL *and* a valid one is not. If it fails, nothing is enabled. Your real PKI is not touched.
+- **Revoking** backs up `index.txt`, `serial`, `crlnumber` and the CRLs, revokes in Easy-RSA,
+  regenerates the CRL, copies it to the file OpenVPN reads (`crl-verify`, keeping its owner and
+  permissions), then **reads that file back** and checks it is signed by your CA, not expired, and
+  lists the serial. If any step fails, the panel says exactly what state things are in; it never
+  reports success it did not confirm. A retry repairs a stale CRL.
+- **OpenVPN is not restarted or edited.** Existing clients and `.ovpn` files keep working. OpenVPN
+  reads the CRL on new connections, so a revoked client is refused when it next connects; an
+  already-connected session is not cut off (disconnect it yourself if needed).
+- Server certificates cannot be revoked from the panel. A CA key protected by a passphrase needs a
+  root-only passphrase file; the installer asks first and warns what that means.
+- Set the **server host** in *Settings* first: it is written into client files.
+- Turn it off any time in *Settings → Certificate management*, or undo everything with
+  `sudo ovpn-panel -install-rollback`.
+
+Keep an eye on the CRL's expiry: Easy-RSA CRLs are valid for 180 days by default and **OpenVPN
+rejects every client once the CRL expires**. The helper warns about this in its status.
 
 ### B. Windows Server
 
@@ -257,7 +289,7 @@ the installer writes `/etc/ovpn-panel/panel.conf`).
 | `-public-host` | | | Hostname the certificate must cover |
 | `-db` | | `panel.db` | SQLite database path |
 | `-pki` | | `pki` | The panel's own PKI directory (only used in managed/new modes) |
-| `-pki-mode` | | *(auto)* | `readonly`, `managed` or `new`. Default: the saved setup choice, else `managed` if a CA already exists in `-pki`, else `readonly` |
+| `-pki-mode` | | *(auto)* | `readonly`, `managed`, `new` or `easyrsa` (certificates managed through the root helper). Default: the saved setup choice, else `managed` if a CA already exists in `-pki`, else `readonly` |
 | `-status` | | *(empty)* | Path to the OpenVPN status file |
 | `-mgmt` | | `127.0.0.1:7505` | OpenVPN management interface (not required) |
 | `-jwt-secret` | `JWT_SECRET` | *(required)* | Secret for signing sessions (use 32+ characters) |
@@ -268,6 +300,7 @@ the installer writes `/etc/ovpn-panel/panel.conf`).
 | `-install`, `-install-access`, `-install-update`, `-install-rollback` | | | Guided Linux installer; `-yes` takes recommended answers (never risky ones) |
 | `-update-file`, `-update-sha256`, `-update-force`, `-update-repo` | | | Options of `-install-update` |
 | `-version` | | | Print the version and exit |
+| `-install-managed`, `-pki-selftest`, `-pki-helper` | | | Certificate management: enable it, prove it on a throwaway PKI, or run the root helper service (started by systemd) |
 
 Config-file only: `easyrsa_pki_dir` (existing PKI to read for inventory) and `server_cert_name`
 (its server certificate's common name, so it is not listed as a user).

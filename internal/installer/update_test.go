@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -156,5 +158,97 @@ func TestUpdateDownloadedReleaseNeedsSignatureWhenKeyEmbedded(t *testing.T) {
 	env.PubKey = base64.StdEncoding.EncodeToString(otherPub)
 	if err := Update(env, UpdateOptions{Force: true}); err == nil {
 		t.Fatal("wrong signing key must be refused")
+	}
+}
+
+func managedEnv(t *testing.T) (*fakeSys, Env) {
+	f, env, _ := fixture(t)
+	f.userMade = true
+	write(t, env.Root, ConfigDir+"/panel.conf", "addr = 127.0.0.1:8080\naccess = local\npki_mode = readonly\n")
+	base := env.Detect
+	env.Detect = func(name string, args ...string) (string, error) {
+		cmd := name + " " + strings.Join(args, " ")
+		switch cmd {
+		case "systemctl is-active ovpn-panel-pki":
+			return "active\n", nil
+		case "id -u ovpn-panel":
+			return "999\n", nil
+		}
+		return base(name, args...)
+	}
+	env.Answer = answers(map[string]string{"Is this the PKI": "y", "Continue?": "y"})
+	return f, env
+}
+
+func TestEnableManagedInstallsRootHelperAndNeverTouchesOpenVPN(t *testing.T) {
+	f, env := managedEnv(t)
+	if err := EnableManaged(env); err != nil {
+		t.Fatal(err)
+	}
+	if !f.ran("-pki-selftest -easyrsa-dir /etc/openvpn/easy-rsa") {
+		t.Error("the self-test must run before anything is enabled")
+	}
+	conf, _ := os.ReadFile(env.p(HelperConf))
+	for _, want := range []string{"pki_dir = /etc/openvpn/easy-rsa/pki", "crl_path = /etc/openvpn/crl.pem", "panel_uid = 999", "socket = " + HelperSocket} {
+		if !strings.Contains(string(conf), want) {
+			t.Errorf("helper config lacks %q:\n%s", want, conf)
+		}
+	}
+	if st, _ := os.Stat(env.p(HelperConf)); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Errorf("helper config must be root-only, got %v", st.Mode().Perm())
+	}
+	unit, _ := os.ReadFile(env.p(HelperUnit))
+	for _, want := range []string{"User=root", "Group=ovpn-panel", "NoNewPrivileges=yes", "ProtectSystem=strict", "RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any"} {
+		if !strings.Contains(string(unit), want) {
+			t.Errorf("unit lacks %q", want)
+		}
+	}
+	panelConf, _ := os.ReadFile(env.p(env.configPath()))
+	if !strings.Contains(string(panelConf), "pki_mode = easyrsa") {
+		t.Errorf("panel not switched:\n%s", panelConf)
+	}
+	if !f.ran("systemctl restart ovpn-panel") {
+		t.Error("the panel must be restarted")
+	}
+	for _, c := range f.execs {
+		if strings.Contains(c, "openvpn@") || strings.Contains(c, "ufw") || strings.Contains(c, "server.conf") {
+			t.Errorf("must not touch OpenVPN, the firewall or its config: %s", c)
+		}
+		if strings.Contains(c, "restart ovpn-panel-pki") {
+			continue
+		}
+	}
+	// everything it did is reversible
+	cl, _ := loadChangeLog(env.logPath())
+	if len(cl.Changes) < 4 {
+		t.Errorf("changes must be recorded for rollback, got %d", len(cl.Changes))
+	}
+}
+
+func TestEnableManagedStopsWithoutChangesWhenSelftestFailsOrDeclined(t *testing.T) {
+	f, env := managedEnv(t)
+	env.Exec = func(extra []string, name string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "-pki-selftest") {
+			return "revoke failed", errors.New("exit 1")
+		}
+		return f.exec(extra, name, args...)
+	}
+	if err := EnableManaged(env); err == nil || !strings.Contains(err.Error(), "self-test") {
+		t.Fatalf("a failed self-test must abort: %v", err)
+	}
+	if _, err := os.Stat(env.p(HelperConf)); err == nil {
+		t.Error("nothing may be written after a failed self-test")
+	}
+	if b, _ := os.ReadFile(env.p(env.configPath())); strings.Contains(string(b), "easyrsa") {
+		t.Error("the panel must not be switched")
+	}
+
+	f, env = managedEnv(t)
+	env.Answer = answers(map[string]string{"Is this the PKI": "n"})
+	if err := EnableManaged(env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(env.p(HelperConf)); err == nil {
+		t.Error("declining must change nothing")
 	}
 }

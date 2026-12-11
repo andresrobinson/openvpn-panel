@@ -16,6 +16,7 @@ import (
 	"github.com/cptn73m0/openvpn-panel/internal/api"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
 	"github.com/cptn73m0/openvpn-panel/internal/detect"
+	"github.com/cptn73m0/openvpn-panel/internal/easyrsa"
 	"github.com/cptn73m0/openvpn-panel/internal/gate"
 	"github.com/cptn73m0/openvpn-panel/internal/installer"
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
@@ -37,6 +38,12 @@ func main() {
 	publicHost := flag.String("public-host", "", "public hostname the TLS certificate must cover")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	updateRepo := flag.String("update-repo", update.DefaultRepo, "GitHub owner/name used by the update check")
+	helperMode := flag.Bool("pki-helper", false, "run the privileged certificate helper (root service; see -install-managed)")
+	helperConf := flag.String("pki-helper-config", "/etc/ovpn-panel/pki-helper.conf", "pki-helper: its root-owned config file")
+	selftest := flag.Bool("pki-selftest", false, "prove issue/revoke/CRL work with this Easy-RSA on a throwaway PKI (changes nothing real)")
+	easyrsaPath := flag.String("easyrsa-dir", "", "pki-selftest: directory containing the easyrsa script")
+	installManaged := flag.Bool("install-managed", false, "enable issuing and revoking certificates through a privileged helper (runs the self-test first)")
+	helperSocket := flag.String("pki-helper-socket", "/run/ovpn-panel-pki/pki.sock", "socket of the certificate helper")
 	detectOnly := flag.Bool("detect", false, "print what was detected about the local OpenVPN installation (read-only) and exit")
 	gateOnly := flag.Bool("security-gate", false, "evaluate the public-access security gate, print the result and exit (code 1 if it fails)")
 	installMode := flag.Bool("install", false, "run the guided Linux installer")
@@ -85,6 +92,8 @@ func main() {
 		"easyrsa_pki_dir":  &easyrsaDir,
 		"server_cert_name": &serverCertName,
 		"installed_by":     &installedBy,
+		"pki_helper_socket": helperSocket,
+		"pki-helper-socket": helperSocket,
 		"pki-mode":   pkiMode,
 		"web":        webDir,
 	}
@@ -100,6 +109,18 @@ func main() {
 	}
 	if *detectOnly {
 		json.NewEncoder(os.Stdout).Encode(detect.Run(detect.Options{}))
+		return
+	}
+	if *helperMode {
+		runHelper(*helperConf)
+		return
+	}
+	if *selftest {
+		runSelftest(*easyrsaPath)
+		return
+	}
+	if *installManaged {
+		runInstallManaged(*assumeYes)
 		return
 	}
 	if *installMode || *rollback || *installAccess || *installUpdate {
@@ -179,10 +200,12 @@ func main() {
 	}
 	defer store.Close()
 
-	seedFromConfig(store, easyrsaDir, serverCertName, installedBy, *statusFile)
-
 	pk := pki.NewPKI(*pkiDir)
+	if _, err := os.Stat(*helperSocket); err == nil || strings.HasPrefix(*helperSocket, "/run/") {
+		pk.HelperSocket = *helperSocket
+	}
 	applyPKIMode(pk, store, *pkiMode, *caPass)
+	seedFromConfig(store, pk, easyrsaDir, serverCertName, installedBy, *statusFile)
 	fmt.Println("OVPN Panel", Version)
 	fmt.Println("PKI mode:", pk.Mode())
 
@@ -276,7 +299,7 @@ func autoUpdateCheck(store *db.Store, c *update.Checker) {
 
 // seedFromConfig applies installer-provided settings and keeps the certificate inventory
 // of an existing Easy-RSA PKI fresh. It only reads the PKI.
-func seedFromConfig(store *db.Store, pkiDir, serverCert, installedBy, statusFile string) {
+func seedFromConfig(store *db.Store, pk *pki.PKI, pkiDir, serverCert, installedBy, statusFile string) {
 	if serverCert != "" {
 		store.SettingsSet("server_cert_name", serverCert)
 	}
@@ -293,7 +316,18 @@ func seedFromConfig(store *db.Store, pkiDir, serverCert, installedBy, statusFile
 	go func() {
 		warned := false
 		for {
-			if added, updated, err := api.SyncInventory(store, pkiDir); err != nil {
+			var added, updated int
+			var err error
+			if ext := pk.External(); ext != nil {
+				// In Easy-RSA mode the helper reads the PKI (the panel user may not).
+				var entries []pki.IndexEntry
+				if entries, err = ext.Inventory(); err == nil {
+					added, updated, err = api.SyncEntries(store, entries)
+				}
+			} else {
+				added, updated, err = api.SyncInventory(store, pkiDir)
+			}
+			if err != nil {
 				if !warned {
 					log.Printf("certificate inventory: %v", err)
 					warned = true
@@ -329,7 +363,16 @@ func applyPKIMode(pk *pki.PKI, store *db.Store, flagValue, passphrase string) {
 
 	mode, ok := pki.ParseMode(value)
 	if !ok {
-		log.Fatalf("invalid pki mode %q (use readonly, managed or new)", value)
+		log.Fatalf("invalid pki mode %q (use readonly, managed, new or easyrsa)", value)
+	}
+	if mode == pki.ModeEasyRSA {
+		// The helper may start after the panel: never fail hard, stay read-only until it answers.
+		if err := pk.UseExternal(easyrsa.NewClient(pk.HelperSocket)); err != nil {
+			log.Printf("certificate helper unavailable, staying read-only: %v", err)
+			pk.Apply(pki.ModeReadOnly, "")
+			go retryHelper(pk)
+		}
+		return
 	}
 	if mode == pki.ModeNew && pk.CAExists() {
 		// "new" already happened on an earlier start: just load that CA.
@@ -387,6 +430,20 @@ func loadConfig(path string, targets map[string]*string) {
 		val := strings.TrimSpace(kv[1])
 		if t, ok := targets[key]; ok {
 			*t = val
+		}
+	}
+}
+// retryHelper reconnects to the certificate helper after a slow start, but only while the
+// panel is still read-only because of it.
+func retryHelper(pk *pki.PKI) {
+	for i := 0; i < 60; i++ {
+		time.Sleep(10 * time.Second)
+		if pk.Mode() != pki.ModeReadOnly {
+			return
+		}
+		if err := pk.UseExternal(easyrsa.NewClient(pk.HelperSocket)); err == nil {
+			log.Println("certificate helper connected")
+			return
 		}
 	}
 }
