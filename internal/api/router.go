@@ -53,6 +53,10 @@ func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatche
 		upd.Use(middleware.AuthRequired())
 		SetupUpdateRoutes(upd, store, opts.Updates)
 
+		ops := api.Group("")
+		ops.Use(middleware.AuthRequired())
+		SetupOpsRoutes(ops, OpsDeps{Store: store, PKI: pk, Watcher: watcher, Updates: opts.Updates, Mgmt: mgmtAddr})
+
 		inv := api.Group("/inventory")
 		inv.Use(middleware.AuthRequired())
 		SetupInventoryRoutes(inv, store)
@@ -67,6 +71,8 @@ func SetupRouter(store *db.Store, pk *pki.PKI, watcher *monitor.StatusFileWatche
 		vpn := api.Group("/vpn/users")
 		vpn.Use(middleware.AuthRequired())
 		SetupVpnUserRoutes(vpn, store, pk)
+		SetupShareRoutes(vpn, api.Group("/share"), store, pk)
+		SetupRenewRoute(vpn, store, pk)
 
 		certs := api.Group("/certificates")
 		certs.Use(middleware.AuthRequired())

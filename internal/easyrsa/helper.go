@@ -103,7 +103,12 @@ func (h *Helper) Handle(ctx context.Context, req Request) Response {
 	fail := func(err error) Response { return Response{OK: false, Error: err.Error()} }
 	switch req.Action {
 	case ActionStatus:
-		return Response{OK: true, Checks: h.Status()}
+		r := Response{OK: true, Checks: h.Status()}
+		if crl, err := readCRL(h.Cfg.CRLPath); err == nil {
+			next := crl.NextUpdate
+			r.CRLNext = &next
+		}
+		return r
 	case ActionInventory:
 		items, err := h.inventory()
 		if err != nil {

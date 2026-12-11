@@ -4,6 +4,8 @@ import { useConnectionsStore } from '../stores/users'
 import { useApi } from '../composables/useApi'
 import { useI18n } from '../composables/useI18n'
 import DashboardWidget from '../components/DashboardWidget.vue'
+import HealthStrip from '../components/HealthStrip.vue'
+import SetupChecklist from '../components/SetupChecklist.vue'
 
 const connStore = useConnectionsStore()
 const { get } = useApi()
@@ -27,7 +29,9 @@ onMounted(async () => {
 
 <template>
   <div>
-    <h1 class="text-xl font-bold mb-6">{{ t('dashboard.title') }}</h1>
+    <h1 class="text-xl font-bold mb-4">{{ t('dashboard.title') }}</h1>
+    <HealthStrip />
+    <SetupChecklist />
 
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
       <DashboardWidget :title="t('dashboard.active_connections')" :value="String(connStore.stats.active_connections)" />
@@ -41,6 +45,7 @@ onMounted(async () => {
       <DashboardWidget :title="t('dashboard.traffic_out')" :value="connStore.stats.traffic_out_human" />
     </div>
 
+    <p v-if="!connStore.active.length" class="text-sm text-slate-500">{{ t('conns.none') }}</p>
     <div v-if="connStore.active.length" class="bg-slate-800 rounded-lg border border-slate-700 p-4">
       <h2 class="text-sm font-semibold text-slate-300 mb-3">{{ t('dashboard.currently_connected') }}</h2>
       <div class="space-y-2">

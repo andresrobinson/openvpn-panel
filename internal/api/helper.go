@@ -34,15 +34,15 @@ func syncFromHelper(store *db.Store, ext pki.External) {
 // revokeUserInPKI revokes every valid certificate of a user in the real PKI (Easy-RSA mode)
 // and confirms the CRL in use. It returns false after writing the error response. In the
 // built-in or read-only modes it does nothing and returns true.
-func revokeUserInPKI(c *gin.Context, store *db.Store, pk *pki.PKI, userID int, auditAction string) bool {
+func revokeUserInPKI(c *gin.Context, store *db.Store, pk *pki.PKI, userID int, auditAction string) (bool, []string) {
 	ext := pk.External()
 	if ext == nil {
-		return true
+		return true, nil
 	}
 	u, err := store.VpnUserGet(userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-		return false
+		return false, nil
 	}
 	certs, _ := store.CertListByUser(userID)
 	hasValid := false
@@ -52,20 +52,23 @@ func revokeUserInPKI(c *gin.Context, store *db.Store, pk *pki.PKI, userID int, a
 		}
 	}
 	if !hasValid {
-		return true // nothing in the PKI to revoke
+		return true, nil // nothing in the PKI to revoke
 	}
-	if _, err := ext.Revoke(u.CommonName); err != nil {
+	res, err := ext.Revoke(u.CommonName)
+	if err != nil {
 		syncFromHelper(store, ext)
 		audit(c, store, auditAction, strconv.Itoa(userID), "failed")
 		helperError(c, err)
-		return false
+		return false, nil
 	}
 	syncFromHelper(store, ext)
-	return true
+	return true, res.Notes
 }
 
 // detectedServerPort is the port of the local OpenVPN server, used as the default for
 // client profiles when none was configured.
+func detectedReport() detect.Report { return detect.Run(detect.Options{}) }
+
 func detectedServerPort() int {
 	r := detect.Run(detect.Options{})
 	n, _ := strconv.Atoi(r.Config.Port.Value)

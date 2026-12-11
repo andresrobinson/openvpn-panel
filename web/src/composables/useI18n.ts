@@ -22,8 +22,10 @@ function setLocale(locale: Locale) {
   loadLocale(locale)
 }
 
-function t(key: string): string {
-  return state.messages[key] || key
+function t(key: string, params?: Record<string, string | number>): string {
+  let s = state.messages[key] || key
+  if (params) for (const k of Object.keys(params)) s = s.split(`{${k}}`).join(String(params[k]))
+  return s
 }
 
 loadLocale(state.locale)

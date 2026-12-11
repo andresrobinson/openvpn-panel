@@ -16,7 +16,11 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     headers['Content-Type'] = 'application/json'
   }
   const res = await fetch(`${API_BASE}${path}`, { ...opts, headers })
-  if (!res.ok) throw new Error(`API error: ${res.status}`)
+  if (!res.ok) {
+    let msg = `API error: ${res.status}`
+    try { const d = await res.clone().json(); if (d && d.error) msg = String(d.error) } catch {}
+    throw new Error(msg)
+  }
   return res.json()
 }
 
@@ -63,7 +67,9 @@ export const useUsersStore = defineStore('users', () => {
   }
 
   async function revokeUser(id: number) {
-    await apiFetch(`/vpn/users/${id}/revoke`, { method: 'POST' })
+    const res = await apiFetch(`/vpn/users/${id}/revoke`, { method: 'POST' })
+    await fetchUsers()
+    return res
   }
 
   return { users, loading, fetchUsers, createUser, updateUser, deleteUser, toggleUser, revokeUser }

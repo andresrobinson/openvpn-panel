@@ -32,6 +32,15 @@ rough for daily use. This project tries to fill that gap.
   UFW or changes default policies.
 - **Updates.** An opt-in update check, and a verified update command (checksum, optional
   signature) that backs up first and restores automatically if the new version fails.
+- **Day-to-day tools.** A dashboard health strip (OpenVPN, status file, certificate manager,
+  days left on the revocation list and server certificate, expiring client certificates), a
+  first-run checklist, search/filter and bulk actions for users and certificates, "last seen" per
+  user, expiry warnings at 30 and 7 days, and a plain account of what a revoke did.
+- **Disconnect, phone setup, backup.** Disconnect a connected client through OpenVPN's management
+  interface; a QR code that opens a one-time, 10-minute download link for a phone; a password-gated
+  download of the panel database; a QR code for two-factor setup.
+- **Audit log tools.** Filter by text, action, result and date, and export to CSV.
+- **Light and dark theme**, a mobile layout, and an update banner on every page.
 - **English and Russian interface.**
 
 ## Stack
@@ -349,6 +358,13 @@ Config-file only: `easyrsa_pki_dir` (existing PKI to read for inventory) and `se
 - Public access needs HTTPS (TLS 1.2+) and a passing security gate, including two-factor for
   every admin. The gate is a self-assessment of this panel's controls, **not a certification**,
   and does not replace patching or hardening the host.
+- The one-time phone link is the only route that works without a login. Its token is 256 random
+  bits, valid once and for 10 minutes, kept in memory only as a hash. The security gate tests that
+  a guessed link returns nothing. The panel must be reachable from the phone to use it.
+- Disconnect talks to the management interface only when it is on a loopback address without a
+  password, and sends nothing but `kill <validated name>`.
+- Database backups require the admin's password again, are audited, and contain password hashes and
+  2FA secrets, so keep them private. They hold no certificates or keys.
 - Updates are verified by checksum and, when the build embeds a release key, an Ed25519 signature.
   The web UI never installs software.
 
@@ -400,10 +416,11 @@ To test status-file parsing without a live VPN, use the sample file:
 - [x] Issue/revoke through an existing Easy-RSA PKI, with CRL confirmation and auto-renewal
 - [x] Usage graphs (traffic, users, top users)
 - [x] Docker Compose deployment
-- [ ] Disconnect a revoked client immediately (via the management interface)
-- [ ] Certificate renewal and expiry warnings
-- [ ] Dashboard health strip (service, CRL days left, helper status)
-- [ ] QR codes for 2FA setup and phone profiles
+- [x] Disconnect a client immediately (management interface)
+- [x] Certificate expiry warnings; dashboard health strip; first-run checklist
+- [x] QR codes for 2FA setup and one-time phone download links
+- [x] Audit log filters and CSV export; panel database backup; light/dark theme
+- [x] Certificate renewal (issues a successor under a dated name such as `alice-r20261211`, then revokes the old one)
 - [ ] Server reload/restart (needs a maintenance-window design; not done on purpose)
 - [ ] auth-user-pass-verify integration with fallback cache
 - [ ] Multi-server support

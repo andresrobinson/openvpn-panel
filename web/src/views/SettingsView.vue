@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
 import { useI18n } from '../composables/useI18n'
+import QrCode from '../components/QrCode.vue'
 
 const { get, put, post } = useApi()
 const { t } = useI18n()
@@ -49,6 +50,33 @@ const totpPw = ref('')
 const totpSecret = ref('')
 const totpUri = ref('')
 const totpCode = ref('')
+
+// Download of a copy of the panel database (needs the password again).
+const bkPw = ref('')
+const bkMsg = ref('')
+const bkErr = ref(false)
+async function downloadBackup() {
+  bkMsg.value = ''
+  const res = await fetch('/api/backup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+    body: JSON.stringify({ password: bkPw.value }),
+  })
+  if (!res.ok) {
+    bkErr.value = true
+    bkMsg.value = (await res.json().catch(() => ({}))).error || res.statusText
+    return
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `ovpn-panel-${new Date().toISOString().slice(0, 10)}.db`
+  a.click()
+  URL.revokeObjectURL(url)
+  bkPw.value = ''
+  bkErr.value = false
+  bkMsg.value = t('backup.done')
+}
 
 async function call(path: string, body: any) {
   const res = await fetch(`/api${path}`, {
@@ -295,6 +323,8 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
 
         <template v-if="totpSecret">
           <p class="text-xs text-slate-400">{{ t('security.totp_scan') }}</p>
+          <QrCode :text="totpUri" :size="200" />
+          <p class="text-xs text-slate-500">{{ t('security.totp_manual') }}</p>
           <code class="block break-all rounded bg-slate-900 p-2 text-xs text-cyan-300">{{ totpSecret }}</code>
           <code class="block break-all rounded bg-slate-900 p-2 text-[10px] text-slate-500">{{ totpUri }}</code>
           <input v-model="totpCode" type="text" inputmode="numeric" maxlength="6" :placeholder="t('security.code')"
@@ -314,6 +344,17 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
           </button>
         </template>
       </div>
+    </div>
+
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-xl mt-6 space-y-3">
+      <h2 class="text-sm font-semibold text-slate-300">{{ t('backup.title') }}</h2>
+      <p class="text-xs text-slate-400">{{ t('backup.help') }}</p>
+      <input v-model="bkPw" type="password" autocomplete="current-password" :placeholder="t('security.current')"
+        class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+      <button @click="downloadBackup" class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors">
+        {{ t('backup.download') }}
+      </button>
+      <p v-if="bkMsg" class="text-xs" :class="bkErr ? 'text-red-400' : 'text-green-400'">{{ bkMsg }}</p>
     </div>
   </div>
 </template>

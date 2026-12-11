@@ -419,7 +419,7 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 	r.DELETE("/:id", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
-		if !revokeUserInPKI(c, store, pk, id, "vpn_user_delete") {
+		if ok, _ := revokeUserInPKI(c, store, pk, id, "vpn_user_delete"); !ok {
 			return
 		}
 		if err := store.CertRevokeAllForUser(id); err != nil {
@@ -436,7 +436,8 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 	r.POST("/:id/revoke", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
-		if !revokeUserInPKI(c, store, pk, id, "vpn_user_revoke") {
+		ok, notes := revokeUserInPKI(c, store, pk, id, "vpn_user_revoke")
+		if !ok {
 			return
 		}
 		if err := store.CertRevokeAllForUser(id); err != nil {
@@ -444,7 +445,8 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			return
 		}
 		audit(c, store, "vpn_user_revoke", strconv.Itoa(id), "ok")
-		c.JSON(http.StatusOK, gin.H{"status": "revoked"})
+		u, _ := store.VpnUserGet(id)
+		c.JSON(http.StatusOK, gin.H{"status": "revoked", "notes": notes, "common_name": u.CommonName})
 	})
 
 	r.POST("/:id/enable", func(c *gin.Context) {
@@ -464,85 +466,7 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 	})
 
 	r.GET("/:id/download", needsCA, func(c *gin.Context) {
-		id := parseInt(c.Param("id"))
-		u, err := store.VpnUserGet(id)
-		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-			return
-		}
-
-		if !u.Enabled {
-			c.JSON(http.StatusForbidden, gin.H{"error": "user disabled"})
-			return
-		}
-
-		if ext := pk.External(); ext != nil {
-			host, _ := store.SettingsGet("server_host")
-			portStr, _ := store.SettingsGet("server_port")
-			proto, _ := store.SettingsGet("protocol")
-			port := parseInt(portStr)
-			if port == 0 {
-				if d := detectedServerPort(); d != 0 {
-					port = d
-				} else {
-					port = 1194
-				}
-			}
-			if proto == "" {
-				proto = detectedServerProto()
-			}
-			profile, err := ext.Profile(u.CommonName, pki.ProfileOptions{Host: host, Port: port, Proto: proto})
-			if err != nil {
-				audit(c, store, "ovpn_download", strconv.Itoa(id), "failed")
-				helperError(c, err)
-				return
-			}
-			audit(c, store, "ovpn_download", strconv.Itoa(id), "ok")
-			c.Header("Content-Type", "application/x-openvpn-profile")
-			c.Header("Content-Disposition", "attachment; filename=\""+safeFileName(u.CommonName)+".ovpn\"")
-			c.Data(http.StatusOK, "application/x-openvpn-profile", profile)
-			return
-		}
-
-		// Private keys are never stored, so each profile download gets a fresh
-		// client certificate, which is recorded so it can be listed and revoked.
-		certPEM, keyPEM, serialHex, fingerprint, expiresAt, err := pk.GenerateClientCert(u.CommonName)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "cert generation failed"})
-			return
-		}
-		if _, err := store.CertCreate(id, serialHex, "client", expiresAt, fingerprint); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "cert store failed"})
-			return
-		}
-
-		host, _ := store.SettingsGet("server_host")
-		portStr, _ := store.SettingsGet("server_port")
-		proto, _ := store.SettingsGet("protocol")
-		port := parseInt(portStr)
-		if port == 0 {
-			port = 1194
-		}
-
-		ovpn := pk.GenerateOvpn(pki.OvpnConfig{
-			ServerHost: host,
-			ServerPort: port,
-			Protocol:   proto,
-			CACertPEM:  string(pk.CACertPEM()),
-			ClientCert: string(certPEM),
-			ClientKey:  string(keyPEM),
-		})
-
-		name := strings.Map(func(r rune) rune {
-			if r == '"' || r == '\\' || r < 32 {
-				return '_'
-			}
-			return r
-		}, u.CommonName)
-		audit(c, store, "ovpn_download", strconv.Itoa(id), "ok")
-		c.Header("Content-Type", "application/x-openvpn-profile")
-		c.Header("Content-Disposition", "attachment; filename=\""+name+".ovpn\"")
-		c.Data(http.StatusOK, "application/x-openvpn-profile", ovpn)
+		serveProfile(c, store, pk, parseInt(c.Param("id")))
 	})
 }
 
@@ -553,4 +477,86 @@ func safeFileName(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// serveProfile writes the .ovpn for a VPN user as a download (or a JSON error).
+func serveProfile(c *gin.Context, store *db.Store, pk *pki.PKI, id int) {
+	u, err := store.VpnUserGet(id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+
+	if !u.Enabled {
+		c.JSON(http.StatusForbidden, gin.H{"error": "user disabled"})
+		return
+	}
+
+	if ext := pk.External(); ext != nil {
+		host, _ := store.SettingsGet("server_host")
+		portStr, _ := store.SettingsGet("server_port")
+		proto, _ := store.SettingsGet("protocol")
+		port := parseInt(portStr)
+		if port == 0 {
+			if d := detectedServerPort(); d != 0 {
+				port = d
+			} else {
+				port = 1194
+			}
+		}
+		if proto == "" {
+			proto = detectedServerProto()
+		}
+		profile, err := ext.Profile(u.CommonName, pki.ProfileOptions{Host: host, Port: port, Proto: proto})
+		if err != nil {
+			audit(c, store, "ovpn_download", strconv.Itoa(id), "failed")
+			helperError(c, err)
+			return
+		}
+		audit(c, store, "ovpn_download", strconv.Itoa(id), "ok")
+		c.Header("Content-Type", "application/x-openvpn-profile")
+		c.Header("Content-Disposition", "attachment; filename=\""+safeFileName(u.CommonName)+".ovpn\"")
+		c.Data(http.StatusOK, "application/x-openvpn-profile", profile)
+		return
+	}
+
+	// Private keys are never stored, so each profile download gets a fresh
+	// client certificate, which is recorded so it can be listed and revoked.
+	certPEM, keyPEM, serialHex, fingerprint, expiresAt, err := pk.GenerateClientCert(u.CommonName)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "cert generation failed"})
+		return
+	}
+	if _, err := store.CertCreate(id, serialHex, "client", expiresAt, fingerprint); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "cert store failed"})
+		return
+	}
+
+	host, _ := store.SettingsGet("server_host")
+	portStr, _ := store.SettingsGet("server_port")
+	proto, _ := store.SettingsGet("protocol")
+	port := parseInt(portStr)
+	if port == 0 {
+		port = 1194
+	}
+
+	ovpn := pk.GenerateOvpn(pki.OvpnConfig{
+		ServerHost: host,
+		ServerPort: port,
+		Protocol:   proto,
+		CACertPEM:  string(pk.CACertPEM()),
+		ClientCert: string(certPEM),
+		ClientKey:  string(keyPEM),
+	})
+
+	name := strings.Map(func(r rune) rune {
+		if r == '"' || r == '\\' || r < 32 {
+			return '_'
+		}
+		return r
+	}, u.CommonName)
+	audit(c, store, "ovpn_download", strconv.Itoa(id), "ok")
+	c.Header("Content-Type", "application/x-openvpn-profile")
+	c.Header("Content-Disposition", "attachment; filename=\""+name+".ovpn\"")
+	c.Data(http.StatusOK, "application/x-openvpn-profile", ovpn)
 }

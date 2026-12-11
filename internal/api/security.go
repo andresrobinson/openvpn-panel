@@ -4,7 +4,6 @@ import (
 	"log"
 	"net/http"
 	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/cptn73m0/openvpn-panel/internal/db"
@@ -174,18 +173,6 @@ func SetupSessionRoutes(r *gin.RouterGroup, store *db.Store) {
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"totp_enabled": admin.TotpSecret != ""})
-	})
-}
-
-func SetupAuditRoutes(r *gin.RouterGroup, store *db.Store) {
-	r.GET("/", func(c *gin.Context) {
-		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "200"))
-		entries, err := store.AuditList(limit)
-		if err != nil {
-			serverError(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, entries)
 	})
 }
 

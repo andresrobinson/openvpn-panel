@@ -66,6 +66,7 @@ type Response struct {
 	Already     bool            `json:"already,omitempty"`
 	Notes       []string        `json:"notes,omitempty"`
 	Checks      []Check         `json:"checks,omitempty"`
+	CRLNext     *time.Time      `json:"crl_next_update,omitempty"`
 	Inventory   []InventoryItem `json:"inventory,omitempty"`
 }
 
@@ -123,6 +124,12 @@ func (c *Client) Status() error {
 func (c *Client) StatusChecks() ([]Check, error) {
 	resp, err := c.call(Request{Action: ActionStatus})
 	return resp.Checks, err
+}
+
+// StatusInfo is StatusChecks plus when the CRL OpenVPN reads expires (nil if unknown).
+func (c *Client) StatusInfo() ([]Check, *time.Time, error) {
+	resp, err := c.call(Request{Action: ActionStatus})
+	return resp.Checks, resp.CRLNext, err
 }
 
 func (c *Client) Issue(cn string) (pki.ClientCert, error) {

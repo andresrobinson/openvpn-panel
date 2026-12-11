@@ -169,3 +169,21 @@ func (s *Store) TopUsers(since time.Time, limit int) ([]TopUser, error) {
 }
 
 var _ = sql.ErrNoRows
+
+// LastSeen maps each common name to when it was last connected ("" while connected now).
+func (s *Store) LastSeen() (map[string]string, error) {
+	rows, err := s.DB.Query(`SELECT common_name, MAX(COALESCE(disconnected_at, 'now')) FROM connections GROUP BY common_name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var cn, ts string
+		if err := rows.Scan(&cn, &ts); err != nil {
+			return nil, err
+		}
+		out[cn] = ts
+	}
+	return out, rows.Err()
+}

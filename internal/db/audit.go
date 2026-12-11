@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -134,4 +135,81 @@ func clip(s string) string {
 		return s[:max]
 	}
 	return s
+}
+
+// AuditFilter narrows the audit log. Empty fields are ignored.
+type AuditFilter struct {
+	Actor, Action, Result, Text string
+	From, To                    string // "2006-01-02" (UTC), inclusive
+	Limit                       int
+}
+
+// AuditQuery returns newest-first entries matching the filter. All values are bound
+// parameters, never concatenated into SQL.
+func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, error) {
+	q := `SELECT id, ts, COALESCE(actor,''), action, COALESCE(target,''), COALESCE(ip,''), result FROM audit_log WHERE 1=1`
+	var args []any
+	if f.Actor != "" {
+		q += ` AND actor = ?`
+		args = append(args, f.Actor)
+	}
+	if f.Action != "" {
+		q += ` AND action = ?`
+		args = append(args, f.Action)
+	}
+	if f.Result != "" {
+		q += ` AND result = ?`
+		args = append(args, f.Result)
+	}
+	if f.Text != "" {
+		q += ` AND (target LIKE ? ESCAPE '\' OR actor LIKE ? ESCAPE '\' OR ip LIKE ? ESCAPE '\')`
+		like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Text) + "%"
+		args = append(args, like, like, like)
+	}
+	if f.From != "" {
+		q += ` AND ts >= ?`
+		args = append(args, f.From+" 00:00:00")
+	}
+	if f.To != "" {
+		q += ` AND ts <= ?`
+		args = append(args, f.To+" 23:59:59")
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 10000 {
+		limit = 500
+	}
+	q += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.DB.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.TS, &e.Actor, &e.Action, &e.Target, &e.IP, &e.Result); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// AuditActions lists the distinct action names, for the filter drop-down.
+func (s *Store) AuditActions() ([]string, error) {
+	rows, err := s.DB.Query(`SELECT DISTINCT action FROM audit_log ORDER BY action`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

@@ -186,6 +186,9 @@ var publicRoutes = map[string]bool{
 	"POST /api/auth/login":  true,
 	"POST /api/auth/verify": true, // loopback-only, checked separately below
 	"GET /healthz":          true,
+	// One-time phone download link: the unguessable single-use token is the credential.
+	// A separate check below confirms that a wrong token yields nothing.
+	"GET /api/share/:token": true,
 }
 
 func behaviouralChecks() []Check {
@@ -220,6 +223,13 @@ func behaviouralChecks() []Check {
 	}
 	add("route_auth", "V4.1.1", "Every API route requires a session", len(open) == 0,
 		ifElse(len(open) == 0, "all non-public routes answered 401/403 without a token", "reachable without login: "+strings.Join(open, ", ")))
+
+	// The one public download route must hand out nothing for a made-up token.
+	shareRec := h.do("GET", "/api/share/not-a-real-token", "", "198.51.100.12", nil)
+	shareOK := shareRec.Code == http.StatusNotFound && !strings.Contains(shareRec.Body.String(), "PRIVATE KEY") &&
+		strings.Contains(shareRec.Header().Get("Cache-Control"), "no-store")
+	add("share_link", "V4.2.1", "A guessed download link returns nothing and is not cached", shareOK,
+		ifElse(shareOK, "unknown token answered 404 with no-store", fmt.Sprintf("unexpected answer %d", shareRec.Code)))
 
 	// V4: the VPN password check must not be callable from a non-loopback address.
 	rec := h.do("POST", "/api/auth/verify", "", "203.0.113.9", map[string]string{"username": "x", "password": "y"})
