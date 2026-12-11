@@ -117,7 +117,21 @@ func (c *Checker) Check(ctx context.Context) Status {
 	_, st.Comparable = ParseVersion(c.Current)
 
 	rel, err := c.Latest(ctx)
-	if err != nil {
+	if errors.Is(err, ErrNoRelease) {
+		// No published release: for a build made from source, compare with the newest commit.
+		if sha, cerr := c.latestCommit(ctx); cerr == nil {
+			st.Latest = "dev-" + sha
+			st.Comparable = strings.HasPrefix(c.Current, "dev-")
+			st.Available = st.Comparable && c.Current != st.Latest
+			st.Notes = "No release has been published yet; comparing with the newest source commit."
+			err = nil
+			c.mu.Lock()
+			c.last = st
+			c.mu.Unlock()
+			return st
+		}
+		st.Error = "No release has been published for this project yet, so there is nothing to compare with."
+	} else if err != nil {
 		st.Error = err.Error()
 	} else {
 		st.Latest, st.URL, st.Notes = rel.Tag, rel.URL, truncate(rel.Notes, 2000)
@@ -129,6 +143,34 @@ func (c *Checker) Check(ctx context.Context) Status {
 	c.last = st
 	c.mu.Unlock()
 	return st
+}
+
+// ErrNoRelease means the repository has no published release.
+var ErrNoRelease = errors.New("no published release found")
+
+// latestCommit returns the short SHA of the newest commit on the default branch.
+func (c *Checker) latestCommit(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.APIBase+"/repos/"+c.Repo+"/commits/HEAD", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "ovpn-panel-update-check")
+	resp, err := c.Client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("release server answered %d", resp.StatusCode)
+	}
+	var v struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAPIBody)).Decode(&v); err != nil || len(v.SHA) < 7 {
+		return "", errors.New("unreadable commit data")
+	}
+	return v.SHA[:7], nil
 }
 
 // Latest returns the latest published release.
@@ -148,7 +190,7 @@ func (c *Checker) Latest(ctx context.Context) (Release, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return Release{}, errors.New("no published release found")
+		return Release{}, ErrNoRelease
 	}
 	if resp.StatusCode != http.StatusOK {
 		return Release{}, fmt.Errorf("release server answered %d", resp.StatusCode)

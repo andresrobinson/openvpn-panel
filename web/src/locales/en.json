@@ -203,5 +203,9 @@
   "server.pki": "PKI directory",
   "server.crl": "CRL in use",
   "server.os": "System",
-  "server.readonly_note": "This panel only reads the OpenVPN server's state. Reloading or restarting OpenVPN is done on the server itself, in a maintenance window."
+  "server.readonly_note": "This panel only reads the OpenVPN server's state. Reloading or restarting OpenVPN is done on the server itself, in a maintenance window.",
+  "settings.client_title": "Client configuration (.ovpn files)",
+  "settings.client_help": "What the panel writes into the client files it generates: the address clients connect to (host), the port and protocol, and the DNS servers pushed to them. The host is the public name or IP of this VPN server, for example vpn.example.com. Port and protocol should match your OpenVPN server.",
+  "settings.client_readonly": "Not used right now: the panel is in read-only certificate mode and does not generate client files. Your existing OpenVPN server and its clients are not affected by these values.",
+  "settings.protocol_detected": "Same as the server"
 }

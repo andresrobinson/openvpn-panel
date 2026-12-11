@@ -132,3 +132,30 @@ func TestFetchRefusesHTTPAndOversize(t *testing.T) {
 		t.Fatalf("%v %d", err, len(b))
 	}
 }
+
+func TestNoReleaseFallsBackToNewestCommitForSourceBuilds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"sha":"abcdef1234567890"}`))
+	}))
+	defer srv.Close()
+
+	c := NewChecker("o/r", "dev-c91b199")
+	c.APIBase = srv.URL
+	if st := c.Check(context.Background()); !st.Available || st.Latest != "dev-abcdef1" || st.Error != "" {
+		t.Errorf("newer commit must be offered: %+v", st)
+	}
+	c = NewChecker("o/r", "dev-abcdef1")
+	c.APIBase = srv.URL
+	if st := c.Check(context.Background()); st.Available || !st.Comparable {
+		t.Errorf("same commit must be up to date: %+v", st)
+	}
+	c = NewChecker("o/r", "dev")
+	c.APIBase = srv.URL
+	if st := c.Check(context.Background()); st.Available {
+		t.Errorf("an unknown build is never told an update exists: %+v", st)
+	}
+}

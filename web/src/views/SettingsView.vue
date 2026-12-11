@@ -7,9 +7,17 @@ const { get, put, post } = useApi()
 const { t } = useI18n()
 const settings = ref<Record<string, string>>({})
 
+const srv = ref<any>({})
+const canSign = ref(true)
+
 onMounted(async () => {
   settings.value = await get('/settings/')
+  try { srv.value = await get('/server/info') } catch {}
+  try { canSign.value = !!(await get('/setup/status')).pki?.can_sign } catch {}
 })
+
+// What the detected OpenVPN server uses, offered as the default for client files.
+const detectedProto = () => String(srv.value.proto || '').replace(/6$/, '') || 'udp'
 
 const editable = ['server_host', 'server_port', 'protocol', 'dns_servers', 'update_check']
 
@@ -111,6 +119,9 @@ onMounted(() => { loadSecurity(); loadUpdate() })
     <h1 class="text-xl font-bold mb-6">{{ t('settings.title') }}</h1>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg">
+      <h2 class="text-sm font-semibold text-slate-200 mb-1">{{ t('settings.client_title') }}</h2>
+      <p class="text-xs text-slate-400 mb-3">{{ t('settings.client_help') }}</p>
+      <p v-if="!canSign" class="text-xs text-yellow-400 mb-3">{{ t('settings.client_readonly') }}</p>
       <div class="space-y-4">
         <div>
           <label class="block text-xs text-slate-400 mb-1">{{ t('settings.server_host') }}</label>
@@ -127,7 +138,7 @@ onMounted(() => { loadSecurity(); loadUpdate() })
             v-model="settings.server_port"
             type="text"
             class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
-            placeholder="1194"
+            :placeholder="srv.port || '1194'"
           />
         </div>
         <div>
@@ -136,6 +147,7 @@ onMounted(() => { loadSecurity(); loadUpdate() })
             v-model="settings.protocol"
             class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
           >
+            <option value="">{{ t('settings.protocol_detected') }} ({{ detectedProto().toUpperCase() }})</option>
             <option value="udp">UDP</option>
             <option value="tcp">TCP</option>
           </select>
@@ -169,7 +181,7 @@ onMounted(() => { loadSecurity(); loadUpdate() })
       <p v-else-if="upd.latest && upd.comparable" class="text-xs text-slate-400 mb-3">{{ t('update.up_to_date') }} ({{ upd.latest }})</p>
       <p v-else-if="upd.latest" class="text-xs text-yellow-400 mb-3">{{ t('update.dev_build') }} ({{ upd.latest }})</p>
       <p v-if="upd.available" class="text-xs text-slate-400 mb-3">
-        {{ t('update.how') }} <code class="text-cyan-300">sudo ovpn-panel -install-update</code>
+        {{ t('update.how') }} <code class="text-cyan-300">sudo bash install.sh --update</code>
       </p>
       <p v-if="!upd.signed" class="text-xs text-yellow-400 mb-3">{{ t('update.unsigned') }}</p>
       <div class="flex items-center gap-4">

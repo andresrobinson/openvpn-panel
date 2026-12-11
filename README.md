@@ -200,6 +200,18 @@ The panel can *tell* you a new release exists, but it never installs anything by
 | `install.sh` fails while building | re-run with `--keep-build` and check the output; needs outbound HTTPS to github.com, go.dev and nodejs.org |
 | Locked out of a bad 2FA setup | create another admin: `sudo -u ovpn-panel env ADMIN_PASSWORD=... /usr/local/bin/ovpn-panel -config /etc/ovpn-panel/panel.conf -create-admin NAME` |
 
+**From read-only to production**
+
+A fresh install is deliberately conservative: local-only access, certificates read-only. Moving
+on is a set of separate, reversible choices, not one switch:
+
+| Goal | What to do |
+|---|---|
+| Use the panel safely from anywhere | Keep local access and use an SSH tunnel (recommended), or go public: turn on two-factor for **every** admin in *Settings*, put a TLS certificate on the server, then `sudo ovpn-panel -install-access`. It is released only when the security gate passes. |
+| Keep the data safe | Back up `/var/lib/ovpn-panel/panel.db`; `sudo bash install.sh --update` also backs it up automatically. |
+| Create or revoke certificates from the panel | **Not available yet for an existing Easy-RSA PKI.** The panel only lists certificates; revoke and issue stay in Easy-RSA on the server. This needs a separate, carefully tested step (it must update the CRL OpenVPN actually uses and needs a maintenance window), so the panel does not do it today. |
+| Let the panel run its own PKI | Only for a *new* VPN server with no PKI: choose "new PKI" in the installer. It is not meant for a server that already has Easy-RSA. |
+
 ### B. Windows Server
 
 See [Windows Server](#windows-server) below for the ready-made setup.exe. The panel listens on
