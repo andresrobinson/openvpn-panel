@@ -89,7 +89,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 
 func (h *Hub) GinHandler(c *gin.Context) {
 	// Browsers cannot set headers on WebSocket requests, so the JWT is passed as a query parameter.
-	if _, _, ok := middleware.ParseToken(c.Query("token")); !ok {
+	if _, ok := middleware.ParseToken(c.Query("token"), middleware.CheckerFrom(c)); !ok {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
 		return
 	}

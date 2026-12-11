@@ -151,5 +151,37 @@
   "setup.host_required": "Server hostname is required",
 
   "lang.en": "English",
-  "lang.ru": "Русский"
+  "lang.ru": "Русский",
+
+  "setup.pki_title": "Certificate authority",
+  "setup.pki_desc": "Choose how the panel may handle your CA. Nothing is created or changed until you confirm.",
+  "setup.pki_recommended": "Recommended",
+  "setup.pki_readonly": "Read-only (monitoring and inventory)",
+  "setup.pki_readonly_desc": "The CA key is never loaded. Users, certificates and downloads that need signing are disabled.",
+  "setup.pki_managed": "Use the existing CA",
+  "setup.pki_managed_desc": "Load the CA found in the PKI directory so the panel can issue certificates.",
+  "setup.pki_managed_none": "No CA was found in the PKI directory.",
+  "setup.pki_new": "Create a new CA",
+  "setup.pki_new_desc": "Generate a brand-new CA. Only available when no CA exists yet.",
+  "setup.pki_new_blocked": "Unavailable: a CA already exists.",
+  "setup.continue": "Continue",
+  "pki.readonly_banner": "The CA is in read-only mode: issuing, revoking and exporting certificates is disabled. Users and certificates shown here are inventory only.",
+
+  "login.totp": "Two-factor code",
+  "login.locked": "Too many failed attempts. Try again later.",
+  "security.title": "Account security",
+  "security.change_password": "Change password",
+  "security.current": "Current password",
+  "security.new_hint": "New password (12+ characters)",
+  "security.password_changed": "Password changed.",
+  "security.totp": "Two-factor authentication",
+  "security.on": "enabled",
+  "security.off": "not enabled",
+  "security.totp_start": "Set up two-factor",
+  "security.totp_scan": "Add this secret to your authenticator app, then enter a code to confirm.",
+  "security.code": "6-digit code",
+  "security.totp_confirm": "Confirm and enable",
+  "security.totp_enabled": "Two-factor enabled.",
+  "security.totp_disable": "Disable two-factor",
+  "security.totp_disabled": "Two-factor disabled."
 }

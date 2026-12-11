@@ -9,6 +9,8 @@ const auth = useAuthStore()
 const { t } = useI18n()
 const username = ref('')
 const password = ref('')
+const totp = ref('')
+const needTotp = ref(false)
 const error = ref('')
 const loading = ref(false)
 
@@ -16,10 +18,17 @@ async function submit() {
   error.value = ''
   loading.value = true
   try {
-    await auth.login(username.value, password.value)
+    await auth.login(username.value, password.value, totp.value)
     router.push('/')
   } catch (e: any) {
-    error.value = t('login.invalid')
+    if (e.totpRequired) {
+      needTotp.value = true
+      error.value = ''
+    } else if (e.status === 429) {
+      error.value = t('login.locked')
+    } else {
+      error.value = t('login.invalid')
+    }
   } finally {
     loading.value = false
   }
@@ -47,6 +56,17 @@ async function submit() {
             type="password"
             class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
             autocomplete="current-password"
+          />
+        </div>
+        <div v-if="needTotp">
+          <label class="block text-xs text-slate-400 mb-1">{{ t('login.totp') }}</label>
+          <input
+            v-model="totp"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none"
+            autocomplete="one-time-code"
           />
         </div>
         <p v-if="error" class="text-red-400 text-xs">{{ error }}</p>

@@ -10,8 +10,12 @@ import (
 
 func scanCert(rows interface{ Scan(...any) error }) (model.Certificate, error) {
 	var c model.Certificate
-	err := rows.Scan(&c.ID, &c.UserID, &c.SerialHex, &c.Type, &c.Status, &c.IssuedAt,
-		&c.ExpiresAt, &c.FingerprintSHA256)
+	var userID sql.NullInt64
+	var fp sql.NullString
+	err := rows.Scan(&c.ID, &userID, &c.SerialHex, &c.Type, &c.Status, &c.IssuedAt,
+		&c.ExpiresAt, &fp)
+	c.UserID = int(userID.Int64)
+	c.FingerprintSHA256 = fp.String
 	return c, err
 }
 

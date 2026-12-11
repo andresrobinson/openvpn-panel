@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/cptn73m0/openvpn-panel/internal/api"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
+	"github.com/cptn73m0/openvpn-panel/internal/detect"
+	"github.com/cptn73m0/openvpn-panel/internal/gate"
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
@@ -25,9 +28,20 @@ import (
 var Version = "dev"
 
 func main() {
-	addr := flag.String("addr", ":8080", "listen address")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
+	access := flag.String("access", "local", "who can reach the panel: local | direct | public (public needs HTTPS and passes the security gate)")
+	tlsCert := flag.String("tls-cert", "", "TLS certificate (PEM) for public access")
+	tlsKey := flag.String("tls-key", "", "TLS private key (PEM) for public access")
+	publicHost := flag.String("public-host", "", "public hostname the TLS certificate must cover")
+	detectOnly := flag.Bool("detect", false, "print what was detected about the local OpenVPN installation (read-only) and exit")
+	gateOnly := flag.Bool("security-gate", false, "evaluate the public-access security gate, print the result and exit (code 1 if it fails)")
+	installMode := flag.Bool("install", false, "run the guided Linux installer")
+	rollback := flag.Bool("install-rollback", false, "undo the changes recorded by the installer (all, or one by one)")
+	installAccess := flag.Bool("install-access", false, "review or change who can reach the panel (public access is gated)")
+	assumeYes := flag.Bool("yes", false, "installer: take the recommended answer to every question (never accepts risky defaults)")
 	dbPath := flag.String("db", "panel.db", "path to sqlite database")
 	pkiDir := flag.String("pki", "pki", "path to pki directory")
+	pkiMode := flag.String("pki-mode", "", "CA handling: readonly | managed | new (default: saved setup choice, else managed if a CA exists, else readonly)")
 	statusFile := flag.String("status", "", "path to openvpn status file")
 	mgmtAddr := flag.String("mgmt", "127.0.0.1:7505", "openvpn management address")
 	jwtSecret := flag.String("jwt-secret", "", "jwt signing secret")
@@ -37,6 +51,8 @@ func main() {
 	createAdmin := flag.String("create-admin", "", "create admin user: username:password")
 	serviceMode := flag.String("service", "", "manage windows service: install | remove")
 	flag.Parse()
+	// Values that only come from the config file (written by the installer).
+	var easyrsaDir, serverCertName, installedBy string
 
 	cfg := map[string]*string{
 		"addr":       addr,
@@ -48,12 +64,32 @@ func main() {
 		"jwt-secret": jwtSecret,
 		"ca_pass":    caPass,
 		"ca-pass":    caPass,
+		"pki_mode":   pkiMode,
+		"access":     access,
+		"tls_cert":   tlsCert,
+		"tls-cert":   tlsCert,
+		"tls_key":    tlsKey,
+		"tls-key":    tlsKey,
+		"public_host": publicHost,
+		"easyrsa_pki_dir":  &easyrsaDir,
+		"server_cert_name": &serverCertName,
+		"installed_by":     &installedBy,
+		"pki-mode":   pkiMode,
 		"web":        webDir,
 	}
 	loadConfig(*configPath, cfg)
 
 	if *configPath != "" {
 		resolvePaths(dbPath, pkiDir, statusFile)
+	}
+
+	if *detectOnly {
+		json.NewEncoder(os.Stdout).Encode(detect.Run(detect.Options{}))
+		return
+	}
+	if *installMode || *rollback || *installAccess {
+		runInstaller(*installMode, *rollback, *installAccess, *assumeYes)
+		return
 	}
 
 	if *createAdmin != "" {
@@ -126,24 +162,46 @@ func main() {
 	}
 	defer store.Close()
 
-	pk := pki.NewPKI(*pkiDir)
-	if err := pk.LoadOrCreateCA(*caPass); err != nil {
-		log.Fatalf("pki: %v", err)
-	}
-	fmt.Println("OVPN Panel", Version)
-	fmt.Println("CA loaded/created:", filepath.Join(*pkiDir, "ca.crt"))
+	seedFromConfig(store, easyrsaDir, serverCertName, installedBy, *statusFile)
 
-	var watcher *monitor.StatusFileWatcher
+	pk := pki.NewPKI(*pkiDir)
+	applyPKIMode(pk, store, *pkiMode, *caPass)
+	fmt.Println("OVPN Panel", Version)
+	fmt.Println("PKI mode:", pk.Mode())
+
+	// The watcher always exists so the setup wizard can point it at a file later.
+	if *statusFile == "" {
+		if saved, err := store.SettingsGet("status_file"); err == nil {
+			*statusFile = saved
+		}
+	}
+	watcher := monitor.NewStatusFileWatcher(*statusFile, 5*time.Second)
 	if *statusFile != "" {
-		watcher = monitor.NewStatusFileWatcher(*statusFile, 5)
 		watcher.Start()
 		fmt.Println("status file watcher started:", *statusFile)
 	}
 
+	if *gateOnly {
+		res := gate.Evaluate(gate.Inputs{Store: store, TLSCertPath: *tlsCert, TLSKeyPath: *tlsKey, Hostname: *publicHost})
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		enc.Encode(res)
+		if !res.Pass {
+			os.Exit(1)
+		}
+		return
+	}
+
+	plan := planListen(*access, *addr, *tlsCert, *tlsKey, *publicHost, store)
+	if plan.Note != "" {
+		log.Println(plan.Note)
+	}
+	*addr = plan.Addr
+
 	hub := ws.NewHub()
 	go hub.Run()
 
-	r := api.SetupRouter(store, pk, watcher, hub, *mgmtAddr, Version)
+	r := api.SetupRouter(store, pk, watcher, hub, *mgmtAddr, Version, api.RouterOptions{TLS: plan.TLS})
 	r.GET("/ws", hub.GinHandler)
 	serveWeb(r, *webDir)
 
@@ -151,9 +209,9 @@ func main() {
 		var srv *http.Server
 		service.RunAsService("OVPNPanel",
 			func() error {
-				srv = &http.Server{Addr: *addr, Handler: r}
+				srv = newServer(plan, r)
 				go func() {
-					if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+					if err := serve(srv, plan, *tlsCert, *tlsKey); err != nil && err != http.ErrServerClosed {
 						log.Printf("serve: %v", err)
 					}
 				}()
@@ -173,9 +231,79 @@ func main() {
 		return
 	}
 
-	fmt.Println("listening on", *addr)
-	if err := r.Run(*addr); err != nil {
+	fmt.Println("listening on", *addr, map[bool]string{true: "(https)", false: "(http)"}[plan.TLS])
+	if err := serve(newServer(plan, r), plan, *tlsCert, *tlsKey); err != nil {
 		log.Fatalf("serve: %v", err)
+	}
+}
+
+// seedFromConfig applies installer-provided settings and keeps the certificate inventory
+// of an existing Easy-RSA PKI fresh. It only reads the PKI.
+func seedFromConfig(store *db.Store, pkiDir, serverCert, installedBy, statusFile string) {
+	if serverCert != "" {
+		store.SettingsSet("server_cert_name", serverCert)
+	}
+	if statusFile != "" {
+		store.SettingsSet("status_file", statusFile)
+	}
+	if installedBy != "" && !store.SetupIsFinished() {
+		store.SetupSetFinished("installer", map[string]any{"status_file": statusFile, "pki_dir": pkiDir})
+	}
+	if pkiDir == "" {
+		return
+	}
+	store.SettingsSet("easyrsa_pki_dir", pkiDir)
+	go func() {
+		warned := false
+		for {
+			if added, updated, err := api.SyncInventory(store, pkiDir); err != nil {
+				if !warned {
+					log.Printf("certificate inventory: %v", err)
+					warned = true
+				}
+			} else {
+				warned = false
+				if added+updated > 0 {
+					log.Printf("certificate inventory synced: %d new, %d updated", added, updated)
+				}
+			}
+			time.Sleep(5 * time.Minute)
+		}
+	}()
+}
+
+// applyPKIMode decides how the panel treats the CA. A CA is never created unless
+// "new" was chosen explicitly (flag/config or the setup wizard).
+func applyPKIMode(pk *pki.PKI, store *db.Store, flagValue, passphrase string) {
+	value, explicit := flagValue, flagValue != ""
+	if value == "" {
+		if saved, err := store.SettingsGet("pki_mode"); err == nil {
+			value = saved
+		}
+	}
+	if value == "" {
+		// Legacy/auto: use an existing CA, otherwise stay read-only.
+		if pk.CAExists() {
+			value = string(pki.ModeManaged)
+		} else {
+			value = string(pki.ModeReadOnly)
+		}
+	}
+
+	mode, ok := pki.ParseMode(value)
+	if !ok {
+		log.Fatalf("invalid pki mode %q (use readonly, managed or new)", value)
+	}
+	if mode == pki.ModeNew && pk.CAExists() {
+		// "new" already happened on an earlier start: just load that CA.
+		mode = pki.ModeManaged
+	}
+	if err := pk.Apply(mode, passphrase); err != nil {
+		if explicit {
+			log.Fatalf("pki (%s): %v", mode, err)
+		}
+		log.Printf("pki (%s) unavailable, continuing read-only: %v", mode, err)
+		pk.Apply(pki.ModeReadOnly, "")
 	}
 }
 

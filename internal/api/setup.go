@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/cptn73m0/openvpn-panel/internal/db"
+	"github.com/cptn73m0/openvpn-panel/internal/detect"
 	"github.com/cptn73m0/openvpn-panel/internal/deploy"
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/monitor"
@@ -31,10 +32,64 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 	r.GET("/status", middleware.AuthRequired(), func(c *gin.Context) {
 		st, err := store.SetupGet()
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, st)
+		c.JSON(http.StatusOK, gin.H{
+			"mode":     st.Mode,
+			"finished": st.Finished,
+			"data":     st.Data,
+			"pki": gin.H{
+				"mode":       pk.Mode(),
+				"ca_present": pk.CAExists(),
+				"can_sign":   pk.CanSign(),
+			},
+		})
+	})
+
+	// Read-only detection of the existing OpenVPN installation.
+	r.GET("/detect", middleware.AuthRequired(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, detect.Run(detect.Options{}))
+	})
+
+	// Lets the person choose how the panel handles the CA during setup.
+	r.POST("/pki-mode", middleware.AuthRequired(), func(c *gin.Context) {
+		var req struct {
+			Mode         string `json:"mode" binding:"required"`
+			CaPassphrase string `json:"ca_passphrase"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "mode is required"})
+			return
+		}
+		mode, ok := pki.ParseMode(req.Mode)
+		if !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be readonly, managed or new"})
+			return
+		}
+		if mode == pki.ModeNew && pk.CAExists() {
+			c.JSON(http.StatusConflict, gin.H{"error": "a CA already exists; refusing to create a new one"})
+			return
+		}
+		if mode == pki.ModeManaged && !pk.CAExists() {
+			c.JSON(http.StatusConflict, gin.H{"error": "no CA found in the PKI directory"})
+			return
+		}
+		if err := pk.Apply(mode, req.CaPassphrase); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		// A CA that was just created is simply "managed" on every later start.
+		persist := mode
+		if mode == pki.ModeNew {
+			persist = pki.ModeManaged
+		}
+		if err := store.SettingsSet("pki_mode", string(persist)); err != nil {
+			serverError(c, err)
+			return
+		}
+		audit(c, store, "pki_mode", string(mode), "ok")
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "mode": mode, "can_sign": pk.CanSign()})
 	})
 
 	r.POST("/connect", middleware.AuthRequired(), func(c *gin.Context) {
@@ -47,6 +102,8 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 			CaCertPEM    string `json:"ca_cert_pem"`
 			CaKeyPEM     string `json:"ca_key_pem"`
 			CaPassphrase string `json:"ca_passphrase"`
+			PkiDir         string `json:"pki_dir"`
+			ServerCertName string `json:"server_cert_name"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "mgmt_addr is required"})
@@ -54,6 +111,10 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		}
 
 		if req.CaCertPEM != "" && req.CaKeyPEM != "" {
+			if !a.PKI.CanSign() {
+				c.JSON(http.StatusConflict, gin.H{"error": "PKI is read-only: choose managed or new PKI mode before importing a CA"})
+				return
+			}
 			if err := a.PKI.ImportCA([]byte(req.CaCertPEM), []byte(req.CaKeyPEM), req.CaPassphrase); err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("import CA: %v", err)})
 				return
@@ -61,13 +122,21 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 		}
 
 		store.SettingsSet("mgmt_addr", req.MgmtAddr)
+		var inventory gin.H
+		if req.PkiDir != "" {
+			store.SettingsSet("easyrsa_pki_dir", req.PkiDir)
+			if req.ServerCertName != "" {
+				store.SettingsSet("server_cert_name", req.ServerCertName)
+			}
+			if added, updated, err := SyncInventory(store, req.PkiDir); err != nil {
+				inventory = gin.H{"error": err.Error()}
+			} else {
+				inventory = gin.H{"added": added, "updated": updated}
+			}
+		}
 		if req.StatusFile != "" {
 			store.SettingsSet("status_file", req.StatusFile)
-			if a.Watcher != nil {
-				a.Watcher.SetPath(req.StatusFile)
-				a.Watcher.Stop()
-				a.Watcher.Start()
-			}
+			a.Watcher.Restart(req.StatusFile)
 		}
 		if req.ServerHost != "" {
 			store.SettingsSet("server_host", req.ServerHost)
@@ -86,11 +155,12 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 			"server_port": req.ServerPort,
 			"protocol":    req.Protocol,
 		}); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "connected to existing server"})
+		audit(c, store, "setup_connect", "", "ok")
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "connected to existing server", "inventory": inventory})
 	})
 
 	r.POST("/deploy", middleware.AuthRequired(), func(c *gin.Context) {
@@ -111,6 +181,10 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 			req.Protocol = "udp"
 		}
 
+		if !a.PKI.CanSign() {
+			c.JSON(http.StatusConflict, gin.H{"error": "deploy needs a CA: choose managed or new PKI mode first"})
+			return
+		}
 		caPEM := a.PKI.CACertPEM()
 		certPEM, keyPEM, _, _, err := a.PKI.GenerateServerCert(req.ServerHost)
 		if err != nil {
@@ -159,6 +233,7 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 			}
 		}()
 
+		audit(c, store, "setup_deploy", req.ServerHost, "started")
 		c.JSON(http.StatusOK, gin.H{
 			"status": "deploying",
 		})
@@ -190,9 +265,10 @@ func SetupSetupRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI, watcher 
 
 	r.POST("/reset", middleware.AuthRequired(), func(c *gin.Context) {
 		if err := store.SetupReset(); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
+		audit(c, store, "setup_reset", "", "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "reset"})
 	})
 }

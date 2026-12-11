@@ -3,10 +3,12 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useApi } from '../composables/useApi'
 import { useI18n } from '../composables/useI18n'
+import { useSetupStore } from '../stores/setup'
 
 const route = useRoute()
 const { get, loading } = useApi()
 const { t } = useI18n()
+const setup = useSetupStore()
 const user = ref<any>(null)
 const certs = ref<any[]>([])
 
@@ -47,6 +49,7 @@ async function downloadOvpn() {
       <div class="flex items-center justify-between mb-6">
         <h1 class="text-xl font-bold">{{ user.common_name }}</h1>
         <button
+          v-if="setup.pkiCanSign"
           @click="downloadOvpn"
           class="px-3 py-1.5 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors"
         >

@@ -1,4 +1,4 @@
-.PHONY: all build build-server build-auth-verify run clean
+.PHONY: all build build-server build-auth-verify run clean embed linux
 
 all: build
 
@@ -15,10 +15,10 @@ build-auth-verify:
 	go build -o $(AUTH_BIN) ./cmd/auth-verify
 
 run: build-server
-	$(SERVER_BIN) -addr :8080 -db panel.db -pki pki -jwt-secret "change-me-in-production"
+	$(SERVER_BIN) -addr 127.0.0.1:8080 -db panel.db -pki pki -jwt-secret "change-me-in-production"
 
 run-with-status: build-server
-	$(SERVER_BIN) -addr :8080 -db panel.db -pki pki -status /var/log/openvpn/status.log -mgmt 127.0.0.1:7505 -jwt-secret "change-me-in-production"
+	$(SERVER_BIN) -addr 127.0.0.1:8080 -db panel.db -pki pki -status /var/log/openvpn/status.log -mgmt 127.0.0.1:7505 -jwt-secret "change-me-in-production"
 
 clean:
 	rm -rf $(BIN_DIR) panel.db pki
@@ -37,3 +37,12 @@ web:
 
 docker:
 	docker build -t ovpn-panel .
+
+# Copy the built frontend into the server so the binary is self-contained.
+embed: web
+	mkdir -p cmd/server/webdist
+	cp -r web/dist/* cmd/server/webdist/
+
+# Self-contained Linux binary (web UI embedded) for the guided installer.
+linux: embed
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o $(BIN_DIR)/ovpn-panel-linux-amd64 ./cmd/server

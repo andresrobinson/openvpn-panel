@@ -8,8 +8,13 @@ const router = useRouter()
 const setup = useSetupStore()
 const { t } = useI18n()
 
-const step = ref<'choose' | 'connect' | 'deploy' | 'deploying' | 'deploy-done' | 'connect-result'>('choose')
+const step = ref<'choose' | 'pki' | 'connect' | 'deploy' | 'deploying' | 'deploy-done' | 'connect-result'>('choose')
 const error = ref('')
+
+// PKI step: how the panel may treat the certificate authority
+const nextStep = ref<'connect' | 'deploy'>('connect')
+const pkiChoice = ref<'readonly' | 'managed' | 'new'>('readonly')
+const pkiPass = ref('')
 
 const connMgmtAddr = ref('127.0.0.1:7505')
 const connStatusFile = ref('')
@@ -31,12 +36,36 @@ onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer)
 })
 
+async function openPki(next: 'connect' | 'deploy') {
+  error.value = ''
+  nextStep.value = next
+  await setup.checkStatus()
+  // Safe default: never touch a CA unless asked. Deploying a server needs signing.
+  if (next === 'deploy') {
+    pkiChoice.value = setup.pkiCaPresent ? 'managed' : 'new'
+  } else {
+    pkiChoice.value = 'readonly'
+  }
+  step.value = 'pki'
+}
+
 async function pickConnect() {
-  step.value = 'connect'
+  await openPki('connect')
 }
 
 async function pickDeploy() {
-  step.value = 'deploy'
+  await openPki('deploy')
+}
+
+async function submitPki() {
+  error.value = ''
+  try {
+    await setup.setPkiMode(pkiChoice.value, pkiPass.value)
+    pkiPass.value = ''
+    step.value = nextStep.value
+  } catch (e: any) {
+    error.value = e.message
+  }
 }
 
 async function submitConnect() {
@@ -124,6 +153,61 @@ function goToDashboard() {
         </div>
       </div>
 
+      <div v-if="step === 'pki'" class="bg-slate-800 rounded-xl border border-slate-700 p-8">
+        <h2 class="text-xl font-bold text-white mb-2">{{ t('setup.pki_title') }}</h2>
+        <p class="text-sm text-slate-400 mb-6">{{ t('setup.pki_desc') }}</p>
+
+        <div class="space-y-3">
+          <label v-if="nextStep === 'connect'"
+            class="block rounded-lg border p-4 cursor-pointer"
+            :class="pkiChoice === 'readonly' ? 'border-cyan-500 bg-slate-700/50' : 'border-slate-700'">
+            <input type="radio" value="readonly" v-model="pkiChoice" class="mr-2" />
+            <span class="text-white font-medium">{{ t('setup.pki_readonly') }}</span>
+            <span class="ml-2 text-xs text-cyan-400">{{ t('setup.pki_recommended') }}</span>
+            <p class="text-xs text-slate-400 mt-1 ml-6">{{ t('setup.pki_readonly_desc') }}</p>
+          </label>
+
+          <label class="block rounded-lg border p-4"
+            :class="[pkiChoice === 'managed' ? 'border-cyan-500 bg-slate-700/50' : 'border-slate-700',
+                     setup.pkiCaPresent ? 'cursor-pointer' : 'opacity-50']">
+            <input type="radio" value="managed" v-model="pkiChoice" :disabled="!setup.pkiCaPresent" class="mr-2" />
+            <span class="text-white font-medium">{{ t('setup.pki_managed') }}</span>
+            <p class="text-xs text-slate-400 mt-1 ml-6">
+              {{ setup.pkiCaPresent ? t('setup.pki_managed_desc') : t('setup.pki_managed_none') }}
+            </p>
+          </label>
+
+          <label class="block rounded-lg border p-4"
+            :class="[pkiChoice === 'new' ? 'border-cyan-500 bg-slate-700/50' : 'border-slate-700',
+                     !setup.pkiCaPresent ? 'cursor-pointer' : 'opacity-50']">
+            <input type="radio" value="new" v-model="pkiChoice" :disabled="setup.pkiCaPresent" class="mr-2" />
+            <span class="text-white font-medium">{{ t('setup.pki_new') }}</span>
+            <p class="text-xs text-slate-400 mt-1 ml-6">
+              {{ setup.pkiCaPresent ? t('setup.pki_new_blocked') : t('setup.pki_new_desc') }}
+            </p>
+          </label>
+        </div>
+
+        <div v-if="pkiChoice !== 'readonly'" class="mt-4">
+          <label class="block text-xs text-slate-400 mb-1">{{ t('setup.ca_passphrase') }}</label>
+          <input v-model="pkiPass" type="password"
+            class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+        </div>
+
+        <p v-if="error" class="text-red-400 text-sm mt-4">{{ error }}</p>
+
+        <div class="flex gap-3 mt-6">
+          <button @click="step = 'choose'"
+            class="px-4 py-2 rounded bg-slate-700 text-white text-sm hover:bg-slate-600 transition-colors">
+            {{ t('setup.back') }}
+          </button>
+          <button @click="submitPki" :disabled="setup.loading"
+            class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 disabled:opacity-50 transition-colors">
+            {{ setup.loading ? t('setup.saving') : t('setup.continue') }}
+          </button>
+        </div>
+      </div>
+
       <div v-if="step === 'connect'" class="bg-slate-800 rounded-xl border border-slate-700 p-8">
         <h2 class="text-xl font-bold text-white mb-6">{{ t('setup.connect_title') }}</h2>
 
@@ -154,7 +238,7 @@ function goToDashboard() {
             </div>
           </div>
 
-          <div class="border-t border-slate-700 pt-4 mt-6">
+          <div v-if="setup.pkiCanSign" class="border-t border-slate-700 pt-4 mt-6">
             <h3 class="text-sm font-semibold text-slate-300 mb-3">{{ t('setup.import_ca') }}</h3>
             <div>
               <label class="block text-xs text-slate-400 mb-1">CA Cert (PEM)</label>
@@ -179,7 +263,7 @@ function goToDashboard() {
         <p v-if="error" class="text-red-400 text-sm mt-4">{{ error }}</p>
 
         <div class="flex gap-3 mt-6">
-          <button @click="step = 'choose'"
+          <button @click="step = 'pki'"
             class="px-4 py-2 rounded bg-slate-700 text-white text-sm hover:bg-slate-600 transition-colors">
             {{ t('setup.back') }}
           </button>
@@ -226,7 +310,7 @@ function goToDashboard() {
         <p v-if="error" class="text-red-400 text-sm mt-4">{{ error }}</p>
 
         <div class="flex gap-3 mt-6">
-          <button @click="step = 'choose'"
+          <button @click="step = 'pki'"
             class="px-4 py-2 rounded bg-slate-700 text-white text-sm hover:bg-slate-600 transition-colors">
             {{ t('setup.back') }}
           </button>

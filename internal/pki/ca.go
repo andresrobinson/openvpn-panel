@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -23,9 +24,12 @@ const (
 )
 
 type PKI struct {
-	BaseDir  string
-	CAKey    *rsa.PrivateKey
-	CACert   *x509.Certificate
+	BaseDir string
+	CAKey   *rsa.PrivateKey
+	CACert  *x509.Certificate
+
+	mu   sync.RWMutex // guards CAKey, CACert and mode
+	mode Mode
 }
 
 func NewPKI(baseDir string) *PKI {
@@ -59,7 +63,6 @@ func (p *PKI) LoadCA(passphrase string) error {
 	if err != nil {
 		return fmt.Errorf("parse ca.crt: %w", err)
 	}
-	p.CACert = cert
 
 	keyBytes, err := os.ReadFile(keyPath)
 	if err != nil {
@@ -84,7 +87,9 @@ func (p *PKI) LoadCA(passphrase string) error {
 	if err != nil {
 		return fmt.Errorf("parse ca.key: %w", err)
 	}
-	p.CAKey = key
+	p.mu.Lock()
+	p.CACert, p.CAKey = cert, key
+	p.mu.Unlock()
 	return nil
 }
 
@@ -141,12 +146,18 @@ func (p *PKI) CreateCA(certPath, keyPath, passphrase string) error {
 	defer keyOut.Close()
 	pem.Encode(keyOut, keyBlock)
 
-	p.CAKey = key
-	p.CACert = cert
+	p.mu.Lock()
+	p.CAKey, p.CACert = key, cert
+	p.mu.Unlock()
 	return nil
 }
 
 func (p *PKI) GenerateClientCert(cn string) (certPEM, keyPEM []byte, serialHex string, fingerprint string, expiresAt string, err error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.CACert == nil || p.CAKey == nil {
+		return nil, nil, "", "", "", ErrNoCA
+	}
 	key, err := rsa.GenerateKey(rand.Reader, DefaultKeySize)
 	if err != nil {
 		return nil, nil, "", "", "", fmt.Errorf("generate client key: %w", err)
@@ -187,6 +198,11 @@ func (p *PKI) GenerateClientCert(cn string) (certPEM, keyPEM []byte, serialHex s
 }
 
 func (p *PKI) GenerateServerCert(cn string) (certPEM, keyPEM []byte, serialHex string, expiresAt string, err error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.CACert == nil || p.CAKey == nil {
+		return nil, nil, "", "", ErrNoCA
+	}
 	key, err := rsa.GenerateKey(rand.Reader, DefaultKeySize)
 	if err != nil {
 		return nil, nil, "", "", fmt.Errorf("generate server key: %w", err)
@@ -225,6 +241,11 @@ func (p *PKI) GenerateServerCert(cn string) (certPEM, keyPEM []byte, serialHex s
 }
 
 func (p *PKI) GenerateCRL(revokedCertSerials []*big.Int) ([]byte, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.CACert == nil || p.CAKey == nil {
+		return nil, ErrNoCA
+	}
 	var revokedList []pkix.RevokedCertificate
 	now := time.Now()
 
@@ -244,10 +265,21 @@ func (p *PKI) GenerateCRL(revokedCertSerials []*big.Int) ([]byte, error) {
 }
 
 func (p *PKI) CAWrappedKey() ([]byte, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.CAKey == nil {
+		return nil, ErrNoCA
+	}
 	return x509.MarshalPKCS8PrivateKey(p.CAKey)
 }
 
+// CACertPEM returns the CA certificate in PEM form, or nil when no CA is loaded.
 func (p *PKI) CACertPEM() []byte {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.CACert == nil {
+		return nil
+	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.CACert.Raw})
 }
 
@@ -337,6 +369,9 @@ func ParsePrivateKeyPEM(pemData []byte, passphrase string) (*rsa.PrivateKey, err
 }
 
 func (p *PKI) ImportCA(certPEM, keyPEM []byte, passphrase string) error {
+	if !p.CanSign() {
+		return fmt.Errorf("importing a CA key is disabled in read-only PKI mode")
+	}
 	key, err := ParsePrivateKeyPEM(keyPEM, passphrase)
 	if err != nil {
 		return fmt.Errorf("import ca key: %w", err)
@@ -350,10 +385,15 @@ func (p *PKI) ImportCA(certPEM, keyPEM []byte, passphrase string) error {
 		return fmt.Errorf("parse ca cert: %w", err)
 	}
 
+	oldCert := p.CACertPEM()
+	p.mu.RLock()
+	oldKey := p.CAKey
+	p.mu.RUnlock()
+
 	backup := filepath.Join(p.BaseDir, "ca.crt.bak")
-	os.WriteFile(backup, p.CACertPEM(), 0644)
+	os.WriteFile(backup, oldCert, 0644)
 	backupKey := filepath.Join(p.BaseDir, "ca.key.bak")
-	keyBytes := x509.MarshalPKCS1PrivateKey(p.CAKey)
+	keyBytes := x509.MarshalPKCS1PrivateKey(oldKey)
 	os.WriteFile(backupKey, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: keyBytes}), 0600)
 
 	if err := os.WriteFile(filepath.Join(p.BaseDir, "ca.crt"), certPEM, 0644); err != nil {
@@ -363,7 +403,8 @@ func (p *PKI) ImportCA(certPEM, keyPEM []byte, passphrase string) error {
 		return fmt.Errorf("write ca.key: %w", err)
 	}
 
-	p.CAKey = key
-	p.CACert = cert
+	p.mu.Lock()
+	p.CAKey, p.CACert = key, cert
+	p.mu.Unlock()
 	return nil
 }

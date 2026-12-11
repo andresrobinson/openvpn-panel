@@ -20,7 +20,7 @@ services:
       - ./pki:/opt/ovpn-panel/pki
       - ./openvpn-data/openvpn-status.log:/var/log/openvpn/status.log:ro
     environment:
-      JWT_SECRET: "generate-a-strong-secret-here"
+      JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET (see README)}"
       CA_PASSPHRASE: "ca-key-passphrase"
     depends_on:
       - openvpn

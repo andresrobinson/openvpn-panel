@@ -13,11 +13,13 @@ import (
 	"github.com/cptn73m0/openvpn-panel/internal/middleware"
 	"github.com/cptn73m0/openvpn-panel/internal/model"
 	"github.com/cptn73m0/openvpn-panel/internal/pki"
+	"github.com/cptn73m0/openvpn-panel/internal/security"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type AuthAPI struct {
 	Store *db.Store
+	Guard *middleware.LoginGuard
 }
 
 func (a *AuthAPI) Login(c *gin.Context) {
@@ -26,39 +28,55 @@ func (a *AuthAPI) Login(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 		return
 	}
+	ip := c.ClientIP()
+
+	if a.Guard.Locked(req.Username, ip) {
+		a.Store.Audit(req.Username, "login", "", ip, "locked")
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many failed attempts, try again later"})
+		return
+	}
+	deny := func(reason string) {
+		a.Guard.Fail(req.Username, ip)
+		a.Store.Audit(req.Username, "login", "", ip, reason)
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+	}
 
 	admin, err := a.Store.AdminGetByUsername(req.Username)
 	if err != nil {
 		if err == db.ErrNotFound {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+			bcrypt.CompareHashAndPassword(dummyHash, []byte(req.Password)) // equalise timing
+			deny("denied")
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "server error"})
+		serverError(c, err)
 		return
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(req.Password)); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+		deny("denied")
 		return
 	}
 
-	if admin.TotpSecret != "" && req.TotpCode == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "totp code required"})
-		return
+	if admin.TotpSecret != "" {
+		if req.TotpCode == "" {
+			// Password was right; this is not a failed attempt yet.
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "totp code required", "totp_required": true})
+			return
+		}
+		if !middleware.ConsumeTOTP(admin.ID, admin.TotpSecret, req.TotpCode, time.Now()) {
+			deny("denied_totp")
+			return
+		}
 	}
-
-	if admin.TotpSecret != "" && !middleware.VerifyTOTP(admin.TotpSecret, req.TotpCode, time.Now()) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid totp code"})
-		return
-	}
-
-	middleware.ResetLoginAttempts(c.ClientIP())
 
 	token, err := middleware.GenerateToken(admin.ID, admin.Username)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "token error"})
+		serverError(c, err)
 		return
 	}
+	a.Guard.Reset(req.Username, ip)
+	middleware.ResetLoginAttempts(ip)
+	a.Store.Audit(admin.Username, "login", "", ip, "ok")
 
 	c.JSON(http.StatusOK, gin.H{"token": token, "user": admin})
 }
@@ -78,8 +96,13 @@ type VerifyRequest struct {
 }
 
 func (a *AuthAPI) Verify(c *gin.Context) {
-	// Called only by the local OpenVPN auth-user-pass-verify script.
-	if ip := net.ParseIP(c.ClientIP()); ip == nil || !ip.IsLoopback() {
+	// Called only by the local OpenVPN auth-user-pass-verify script. Use the real TCP peer,
+	// and refuse anything that came through a proxy: a local reverse proxy would otherwise
+	// make every remote caller look like loopback.
+	host, _, _ := net.SplitHostPort(c.Request.RemoteAddr)
+	peer := net.ParseIP(host)
+	h := c.Request.Header
+	if peer == nil || !peer.IsLoopback() || h.Get("X-Forwarded-For") != "" || h.Get("X-Real-Ip") != "" || h.Get("Forwarded") != "" {
 		c.JSON(http.StatusForbidden, gin.H{"status": "denied"})
 		return
 	}
@@ -105,11 +128,13 @@ func (a *AuthAPI) Verify(c *gin.Context) {
 			continue
 		}
 		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) == nil {
+			a.Store.Audit(req.Username, "vpn_auth", "", c.ClientIP(), "ok")
 			c.JSON(http.StatusOK, gin.H{"status": "ok"})
 			return
 		}
 	}
 
+	a.Store.Audit(req.Username, "vpn_auth", "", c.ClientIP(), "denied")
 	c.JSON(http.StatusUnauthorized, gin.H{"status": "denied"})
 }
 
@@ -135,7 +160,7 @@ func (a *AuthAPI) VerifyInternal(c *gin.Context) {
 }
 
 func SetupAuthRoutes(r *gin.RouterGroup, store *db.Store) {
-	a := &AuthAPI{Store: store}
+	a := &AuthAPI{Store: store, Guard: middleware.NewLoginGuard()}
 
 	r.POST("/login", middleware.RateLimit(), a.Login)
 	r.POST("/verify", a.Verify)
@@ -147,7 +172,7 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 	r.GET("/", func(c *gin.Context) {
 		admins, err := store.AdminList()
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, admins)
@@ -159,9 +184,17 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 			return
 		}
+		if !security.ValidName(req.Username) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "username may only contain letters, digits and . _ @ - (max 64)"})
+			return
+		}
+		if err := security.ValidatePassword(req.Password, req.Username); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "hash error"})
+			serverError(c, err)
 			return
 		}
 		id, err := store.AdminCreate(req.Username, string(hash))
@@ -169,6 +202,7 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 			c.JSON(http.StatusConflict, gin.H{"error": "username exists"})
 			return
 		}
+		audit(c, store, "admin_create", req.Username, "ok")
 		c.JSON(http.StatusCreated, gin.H{"id": id})
 	})
 
@@ -184,7 +218,7 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 		}
 		admins, err := store.AdminList()
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		if len(admins) <= 1 {
@@ -192,9 +226,10 @@ func SetupAdminUserRoutes(r *gin.RouterGroup, store *db.Store) {
 			return
 		}
 		if err := store.AdminDelete(id); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
+		audit(c, store, "admin_delete", strconv.Itoa(id), "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
 	})
 }
@@ -208,11 +243,26 @@ func parseInt(s string) int {
 	return n
 }
 
+// requireCA blocks actions that issue or revoke certificates while the PKI is read-only.
+// A revoke that cannot update the CA and CRL must fail rather than pretend to succeed.
+func requireCA(pk *pki.PKI) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !pk.CanSign() {
+			c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+				"error": "PKI is read-only: issuing, revoking and exporting certificates is disabled",
+				"code":  "pki_readonly",
+			})
+		}
+	}
+}
+
 func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
+	needsCA := requireCA(pk)
+
 	r.GET("/", func(c *gin.Context) {
 		users, err := store.VpnUserList()
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, users)
@@ -228,13 +278,31 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 		c.JSON(http.StatusOK, gin.H{"user": u, "certificates": certs})
 	})
 
-	r.POST("/", func(c *gin.Context) {
+	r.POST("/", needsCA, func(c *gin.Context) {
 		var req model.CreateUserRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "bad request"})
 			return
 		}
 
+		if !security.ValidName(req.CommonName) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "common name may only contain letters, digits and . _ @ - (max 64)"})
+			return
+		}
+		if req.Username != "" && !security.ValidName(req.Username) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid username"})
+			return
+		}
+		if len(req.Email) > 254 || len(req.Notes) > 1000 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "email or notes too long"})
+			return
+		}
+		if req.Password != "" {
+			if err := security.ValidatePassword(req.Password, req.CommonName); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+		}
 		var passHash sql.NullString
 		if req.Password != "" {
 			hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -247,7 +315,7 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 		id, err := store.VpnUserCreate(req.CommonName, passHash)
 		if err != nil {
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			c.JSON(http.StatusConflict, gin.H{"error": "user already exists"})
 			return
 		}
 		fail := func(msg string) {
@@ -287,6 +355,7 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			return
 		}
 
+		audit(c, store, "vpn_user_create", req.CommonName, "ok")
 		c.JSON(http.StatusCreated, gin.H{
 			"id":          id,
 			"common_name": req.CommonName,
@@ -322,38 +391,41 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 		}
 		if len(fields) > 0 {
 			if err := store.VpnUserUpdate(id, fields); err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				serverError(c, err)
 				return
 			}
 		}
+		audit(c, store, "vpn_user_update", strconv.Itoa(id), "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "updated"})
 	})
 
-	r.DELETE("/:id", func(c *gin.Context) {
+	r.DELETE("/:id", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
 		if err := store.CertRevokeAllForUser(id); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		if err := store.VpnUserDelete(id); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
+		audit(c, store, "vpn_user_delete", strconv.Itoa(id), "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "deleted"})
 	})
 
-	r.POST("/:id/revoke", func(c *gin.Context) {
+	r.POST("/:id/revoke", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
 		if err := store.CertRevokeAllForUser(id); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
+		audit(c, store, "vpn_user_revoke", strconv.Itoa(id), "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "revoked"})
 	})
 
 	r.POST("/:id/enable", func(c *gin.Context) {
 		if err := store.VpnUserSetEnabled(parseInt(c.Param("id")), true); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "enabled"})
@@ -361,13 +433,13 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 
 	r.POST("/:id/disable", func(c *gin.Context) {
 		if err := store.VpnUserSetEnabled(parseInt(c.Param("id")), false); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "disabled"})
 	})
 
-	r.GET("/:id/download", func(c *gin.Context) {
+	r.GET("/:id/download", needsCA, func(c *gin.Context) {
 		id := parseInt(c.Param("id"))
 		u, err := store.VpnUserGet(id)
 		if err != nil {
@@ -415,6 +487,7 @@ func SetupVpnUserRoutes(r *gin.RouterGroup, store *db.Store, pk *pki.PKI) {
 			}
 			return r
 		}, u.CommonName)
+		audit(c, store, "ovpn_download", strconv.Itoa(id), "ok")
 		c.Header("Content-Type", "application/x-openvpn-profile")
 		c.Header("Content-Disposition", "attachment; filename=\""+name+".ovpn\"")
 		c.Data(http.StatusOK, "application/x-openvpn-profile", ovpn)

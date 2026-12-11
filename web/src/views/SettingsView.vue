@@ -11,9 +11,79 @@ onMounted(async () => {
   settings.value = await get('/settings/')
 })
 
+const editable = ['server_host', 'server_port', 'protocol', 'dns_servers']
+
 async function save() {
-  await put('/settings/', settings.value)
+  // Only the fields shown here may be written; the server rejects anything else.
+  const body: Record<string, string> = {}
+  for (const k of editable) {
+    const v = settings.value[k]
+    if (v !== undefined && v !== '') body[k] = String(v)
+  }
+  await put('/settings/', body)
 }
+
+// --- account security: password and two-factor ---------------------------------
+const msg = ref('')
+const msgErr = ref(false)
+const curPw = ref('')
+const newPw = ref('')
+const totpEnabled = ref(false)
+const totpPw = ref('')
+const totpSecret = ref('')
+const totpUri = ref('')
+const totpCode = ref('')
+
+async function call(path: string, body: any) {
+  const res = await fetch(`/api${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  msgErr.value = !res.ok
+  msg.value = res.ok ? '' : data.error || res.statusText
+  return res.ok ? data : null
+}
+
+async function loadSecurity() {
+  const res = await fetch('/api/auth/me/security', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+  if (res.ok) totpEnabled.value = (await res.json()).totp_enabled
+}
+
+async function changePassword() {
+  if (await call('/auth/password', { current: curPw.value, new: newPw.value })) {
+    curPw.value = newPw.value = ''
+    msg.value = t('security.password_changed')
+  }
+}
+
+async function startTotp() {
+  const d = await call('/auth/totp/setup', { password: totpPw.value })
+  if (d) {
+    totpSecret.value = d.secret
+    totpUri.value = d.otpauth_uri
+    totpPw.value = ''
+  }
+}
+
+async function enableTotp() {
+  if (await call('/auth/totp/enable', { code: totpCode.value })) {
+    totpSecret.value = totpUri.value = totpCode.value = ''
+    totpEnabled.value = true
+    msg.value = t('security.totp_enabled')
+  }
+}
+
+async function disableTotp() {
+  if (await call('/auth/totp/disable', { password: totpPw.value, code: totpCode.value })) {
+    totpPw.value = totpCode.value = ''
+    totpEnabled.value = false
+    msg.value = t('security.totp_disabled')
+  }
+}
+
+onMounted(loadSecurity)
 </script>
 
 <template>
@@ -65,6 +135,57 @@ async function save() {
         >
           {{ t('settings.save') }}
         </button>
+      </div>
+    </div>
+
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
+      <h2 class="text-sm font-semibold text-slate-200 mb-4">{{ t('security.title') }}</h2>
+      <p v-if="msg" class="text-xs mb-3" :class="msgErr ? 'text-red-400' : 'text-green-400'">{{ msg }}</p>
+
+      <div class="space-y-3 mb-6">
+        <label class="block text-xs text-slate-400">{{ t('security.change_password') }}</label>
+        <input v-model="curPw" type="password" autocomplete="current-password" :placeholder="t('security.current')"
+          class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+        <input v-model="newPw" type="password" autocomplete="new-password" :placeholder="t('security.new_hint')"
+          class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+        <button @click="changePassword" class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors">
+          {{ t('security.change_password') }}
+        </button>
+      </div>
+
+      <div class="space-y-3 border-t border-slate-700 pt-4">
+        <label class="block text-xs text-slate-400">
+          {{ t('security.totp') }}: <span :class="totpEnabled ? 'text-green-400' : 'text-yellow-400'">{{ totpEnabled ? t('security.on') : t('security.off') }}</span>
+        </label>
+
+        <template v-if="!totpEnabled && !totpSecret">
+          <input v-model="totpPw" type="password" :placeholder="t('security.current')"
+            class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+          <button @click="startTotp" class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors">
+            {{ t('security.totp_start') }}
+          </button>
+        </template>
+
+        <template v-if="totpSecret">
+          <p class="text-xs text-slate-400">{{ t('security.totp_scan') }}</p>
+          <code class="block break-all rounded bg-slate-900 p-2 text-xs text-cyan-300">{{ totpSecret }}</code>
+          <code class="block break-all rounded bg-slate-900 p-2 text-[10px] text-slate-500">{{ totpUri }}</code>
+          <input v-model="totpCode" type="text" inputmode="numeric" maxlength="6" :placeholder="t('security.code')"
+            class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+          <button @click="enableTotp" class="px-4 py-2 rounded bg-green-600 text-white text-sm hover:bg-green-500 transition-colors">
+            {{ t('security.totp_confirm') }}
+          </button>
+        </template>
+
+        <template v-if="totpEnabled">
+          <input v-model="totpPw" type="password" :placeholder="t('security.current')"
+            class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+          <input v-model="totpCode" type="text" inputmode="numeric" maxlength="6" :placeholder="t('security.code')"
+            class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+          <button @click="disableTotp" class="px-4 py-2 rounded bg-red-800 text-white text-sm hover:bg-red-700 transition-colors">
+            {{ t('security.totp_disable') }}
+          </button>
+        </template>
       </div>
     </div>
   </div>

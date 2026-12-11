@@ -16,6 +16,10 @@ type ConnectionsAPI struct {
 
 func SetupConnectionRoutes(r *gin.RouterGroup, store *db.Store, watcher *monitor.StatusFileWatcher) {
 
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, watcher.Health())
+	})
+
 	r.GET("/active", func(c *gin.Context) {
 		if watcher == nil {
 			c.JSON(http.StatusOK, []model.ActiveConnection{})
@@ -28,7 +32,7 @@ func SetupConnectionRoutes(r *gin.RouterGroup, store *db.Store, watcher *monitor
 	r.GET("/history", func(c *gin.Context) {
 		conns, err := store.ConnectionList(100)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, conns)
@@ -71,7 +75,7 @@ func SetupTrafficRoutes(r *gin.RouterGroup, store *db.Store) {
 
 		samples, err := store.TrafficGet(period)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			serverError(c, err)
 			return
 		}
 

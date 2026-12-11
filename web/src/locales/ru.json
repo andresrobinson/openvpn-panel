@@ -151,5 +151,37 @@
   "setup.host_required": "Хост сервера обязателен",
 
   "lang.en": "English",
-  "lang.ru": "Русский"
+  "lang.ru": "Русский",
+
+  "setup.pki_title": "Центр сертификации",
+  "setup.pki_desc": "Выберите, как панель может работать с вашим CA. Ничего не создаётся и не меняется до подтверждения.",
+  "setup.pki_recommended": "Рекомендуется",
+  "setup.pki_readonly": "Только чтение (мониторинг и инвентарь)",
+  "setup.pki_readonly_desc": "Ключ CA не загружается. Функции, требующие подписи сертификатов, отключены.",
+  "setup.pki_managed": "Использовать существующий CA",
+  "setup.pki_managed_desc": "Загрузить CA из каталога PKI, чтобы панель могла выпускать сертификаты.",
+  "setup.pki_managed_none": "CA в каталоге PKI не найден.",
+  "setup.pki_new": "Создать новый CA",
+  "setup.pki_new_desc": "Сгенерировать новый CA. Доступно, только если CA ещё не существует.",
+  "setup.pki_new_blocked": "Недоступно: CA уже существует.",
+  "setup.continue": "Продолжить",
+  "pki.readonly_banner": "CA работает в режиме только чтения: выпуск, отзыв и экспорт сертификатов отключены. Пользователи и сертификаты показаны только для инвентаря.",
+
+  "login.totp": "Код двухфакторной аутентификации",
+  "login.locked": "Слишком много неудачных попыток. Повторите позже.",
+  "security.title": "Безопасность аккаунта",
+  "security.change_password": "Сменить пароль",
+  "security.current": "Текущий пароль",
+  "security.new_hint": "Новый пароль (от 12 символов)",
+  "security.password_changed": "Пароль изменён.",
+  "security.totp": "Двухфакторная аутентификация",
+  "security.on": "включена",
+  "security.off": "не включена",
+  "security.totp_start": "Настроить 2FA",
+  "security.totp_scan": "Добавьте этот секрет в приложение-аутентификатор и введите код для подтверждения.",
+  "security.code": "6-значный код",
+  "security.totp_confirm": "Подтвердить и включить",
+  "security.totp_enabled": "2FA включена.",
+  "security.totp_disable": "Отключить 2FA",
+  "security.totp_disabled": "2FA отключена."
 }

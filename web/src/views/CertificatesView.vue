@@ -2,9 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
 import { useI18n } from '../composables/useI18n'
+import { useSetupStore } from '../stores/setup'
 
 const { get, post } = useApi()
 const { t } = useI18n()
+const setup = useSetupStore()
 const certs = ref<any[]>([])
 const users = ref<any[]>([])
 
@@ -31,6 +33,9 @@ async function revoke(id: number) {
 
 <template>
   <div>
+    <div v-if="!setup.pkiCanSign" class="mb-4 rounded border border-yellow-700 bg-yellow-900/30 px-4 py-2 text-sm text-yellow-200">
+      {{ t('pki.readonly_banner') }}
+    </div>
     <h1 class="text-xl font-bold mb-6">{{ t('certs.title') }}</h1>
 
     <div class="bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
@@ -63,7 +68,7 @@ async function revoke(id: number) {
             <td class="px-4 py-3 text-slate-400 text-xs">{{ c.expires_at }}</td>
             <td class="px-4 py-3 text-right">
               <button
-                v-if="c.status === 'valid'"
+                v-if="c.status === 'valid' && setup.pkiCanSign"
                 @click="revoke(c.id)"
                 class="px-2 py-1 rounded text-xs bg-red-900 text-red-300 hover:bg-red-700 transition-colors"
               >

@@ -8,13 +8,19 @@ export const useAuthStore = defineStore('auth', () => {
   const username = ref('')
   const isLoggedIn = computed(() => !!token.value)
 
-  async function login(user: string, pass: string) {
+  async function login(user: string, pass: string, totp?: string) {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: user, password: pass }),
+      body: JSON.stringify({ username: user, password: pass, totp_code: totp || undefined }),
     })
-    if (!res.ok) throw new Error('login failed')
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      const err: any = new Error(body.error || 'login failed')
+      err.totpRequired = !!body.totp_required
+      err.status = res.status
+      throw err
+    }
     const data = await res.json()
     token.value = data.token
     username.value = data.user?.username || user
@@ -22,10 +28,22 @@ export const useAuthStore = defineStore('auth', () => {
     return data
   }
 
-  function logout() {
+  async function logout() {
+    // End the session on the server too, so a copied token stops working.
+    const old = token.value
     token.value = ''
     username.value = ''
     localStorage.removeItem('token')
+    if (old) {
+      try {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${old}` },
+        })
+      } catch {
+        // offline: the token still expires on its own
+      }
+    }
   }
 
   async function fetchMe() {

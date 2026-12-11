@@ -2,9 +2,11 @@
 import { ref, onMounted } from 'vue'
 import { useUsersStore } from '../stores/users'
 import { useI18n } from '../composables/useI18n'
+import { useSetupStore } from '../stores/setup'
 
 const store = useUsersStore()
 const { t } = useI18n()
+const setup = useSetupStore()
 const showForm = ref(false)
 const newName = ref('')
 const newUser = ref('')
@@ -74,9 +76,13 @@ async function deleteUser(id: number) {
 
 <template>
   <div>
+    <div v-if="!setup.pkiCanSign" class="mb-4 rounded border border-yellow-700 bg-yellow-900/30 px-4 py-2 text-sm text-yellow-200">
+      {{ t('pki.readonly_banner') }}
+    </div>
     <div class="flex items-center justify-between mb-6">
       <h1 class="text-xl font-bold">{{ t('users.title') }}</h1>
       <button
+        v-if="setup.pkiCanSign"
         @click="showForm = !showForm"
         class="px-3 py-1.5 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 transition-colors"
       >
@@ -155,6 +161,7 @@ async function deleteUser(id: number) {
             <td class="px-4 py-3 text-slate-400 text-xs">{{ u.created_at }}</td>
             <td class="px-4 py-3 text-right">
               <button
+                v-if="setup.pkiCanSign"
                 @click="downloadOvpn(u.id, u.common_name)"
                 class="px-2 py-1 rounded text-xs bg-cyan-700 text-cyan-200 hover:bg-cyan-600 mr-1 transition-colors"
               >
@@ -167,6 +174,7 @@ async function deleteUser(id: number) {
                 {{ u.enabled ? t('users.disable') : t('users.enable') }}
               </button>
               <button
+                v-if="setup.pkiCanSign"
                 @click="deleteUser(u.id)"
                 class="px-2 py-1 rounded text-xs bg-red-900 text-red-300 hover:bg-red-700 transition-colors"
               >

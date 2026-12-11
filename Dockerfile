@@ -30,4 +30,5 @@ ENV JWT_SECRET=""
 ENV CA_PASSPHRASE=""
 
 WORKDIR /opt/ovpn-panel
-CMD ["/opt/ovpn-panel/bin/server", "-addr", ":8080", "-db", "data/panel.db", "-pki", "pki"]
+# In a container the published port must be reachable from outside: restrict it with your own network rules.
+CMD ["/opt/ovpn-panel/bin/server", "-access", "direct", "-addr", ":8080", "-db", "data/panel.db", "-pki", "pki"]

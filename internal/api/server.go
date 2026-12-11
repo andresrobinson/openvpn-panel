@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strconv"
 	"net/http"
 	"os"
 
@@ -51,7 +52,13 @@ func SetupLogRoutes(r *gin.RouterGroup, store *db.Store) {
 
 func SetupSettingsRoutes(r *gin.RouterGroup, store *db.Store) {
 	r.GET("/", func(c *gin.Context) {
-		vals, _ := store.SettingsAll()
+		all, _ := store.SettingsAll()
+		vals := map[string]string{}
+		for k, v := range all {
+			if _, ok := settingsAllowed[k]; ok {
+				vals[k] = v
+			}
+		}
 		c.JSON(http.StatusOK, vals)
 	})
 
@@ -62,8 +69,29 @@ func SetupSettingsRoutes(r *gin.RouterGroup, store *db.Store) {
 			return
 		}
 		for k, v := range s {
-			store.SettingsSet(k, v)
+			re, ok := settingsAllowed[k]
+			if !ok {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "unknown or read-only setting: " + k})
+				return
+			}
+			if !re.MatchString(v) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid value for " + k})
+				return
+			}
+			if k == "server_port" {
+				if p, err := strconv.Atoi(v); err != nil || p < 1 || p > 65535 {
+					c.JSON(http.StatusBadRequest, gin.H{"error": "invalid value for server_port"})
+					return
+				}
+			}
 		}
+		for k, v := range s {
+			if err := store.SettingsSet(k, v); err != nil {
+				serverError(c, err)
+				return
+			}
+		}
+		audit(c, store, "settings_update", "", "ok")
 		c.JSON(http.StatusOK, gin.H{"status": "saved"})
 	})
 }

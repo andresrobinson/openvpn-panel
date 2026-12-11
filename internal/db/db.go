@@ -85,6 +85,22 @@ CREATE TABLE IF NOT EXISTS setup (
 
 INSERT OR IGNORE INTO setup (id) VALUES (1);
 
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT DEFAULT (datetime('now')),
+  actor TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  ip TEXT,
+  result TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  jti TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
 CREATE INDEX IF NOT EXISTS idx_traffic_ts ON traffic_samples(ts);
 CREATE INDEX IF NOT EXISTS idx_traffic_user ON traffic_samples(user_id);
 `
@@ -102,7 +118,11 @@ func Open(path string) (*Store, error) {
 	if _, err := d.Exec(schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
-	return &Store{DB: d}, nil
+	s := &Store{DB: d}
+	if err := s.ensureColumn("admin_users", "totp_pending", "TEXT"); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *Store) Close() error {

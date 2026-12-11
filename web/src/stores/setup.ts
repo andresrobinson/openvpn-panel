@@ -7,6 +7,9 @@ const API_BASE = '/api'
 export const useSetupStore = defineStore('setup', () => {
   const finished = ref(false)
   const mode = ref('')
+  const pkiMode = ref('readonly')
+  const pkiCaPresent = ref(false)
+  const pkiCanSign = ref(false)
   const loading = ref(false)
   const deployLogs = ref<string[]>([])
   const deployDone = ref(false)
@@ -21,8 +24,33 @@ export const useSetupStore = defineStore('setup', () => {
         const data = await res.json()
         finished.value = data.finished
         mode.value = data.mode || ''
+        pkiMode.value = data.pki?.mode || 'readonly'
+        pkiCaPresent.value = !!data.pki?.ca_present
+        pkiCanSign.value = !!data.pki?.can_sign
       }
     } catch {}
+  }
+
+  async function setPkiMode(newMode: string, caPassphrase?: string) {
+    loading.value = true
+    try {
+      const auth = useAuthStore()
+      const res = await fetch(`${API_BASE}/setup/pki-mode`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+        },
+        body: JSON.stringify({ mode: newMode, ca_passphrase: caPassphrase || '' }),
+      })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error || 'pki mode failed')
+      pkiMode.value = body.mode
+      pkiCanSign.value = !!body.can_sign
+      return body
+    } finally {
+      loading.value = false
+    }
   }
 
   async function connect(data: any) {
@@ -83,5 +111,5 @@ export const useSetupStore = defineStore('setup', () => {
     return data
   }
 
-  return { finished, mode, loading, deployLogs, deployDone, deployError, checkStatus, connect, deploy, pollLogs }
+  return { finished, mode, pkiMode, pkiCaPresent, pkiCanSign, loading, deployLogs, deployDone, deployError, checkStatus, setPkiMode, connect, deploy, pollLogs }
 })
