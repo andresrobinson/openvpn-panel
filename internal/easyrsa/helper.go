@@ -419,6 +419,58 @@ func (h *Helper) revoke(ctx context.Context, cn string) Response {
 	return Response{OK: true, Serial: serial, Already: already, Notes: notes}
 }
 
+// RefreshIfDue regenerates and republishes the CRL when the one OpenVPN reads expires within
+// `within` (or cannot be read at all). OpenVPN rejects every client once its CRL expires, so
+// this keeps the CRL from lapsing silently. It reports whether it refreshed.
+func (h *Helper) RefreshIfDue(ctx context.Context, within time.Duration) (bool, []string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if crl, err := readCRL(h.Cfg.CRLPath); err == nil && crl.NextUpdate.Sub(h.Now()) > within {
+		return false, nil, nil
+	}
+	for _, c := range h.Status() {
+		if !c.OK && !strings.HasPrefix(c.Name, "crl_") {
+			return false, nil, fmt.Errorf("not refreshing the CRL: check %s failed: %s", c.Name, c.Detail)
+		}
+	}
+	notes := []string{}
+	if dir, err := h.backup(); err == nil {
+		notes = append(notes, "backed up PKI state to "+dir)
+	}
+	more, err := h.publishCRL(ctx, "")
+	return err == nil, append(notes, more...), err
+}
+
+// Maintain keeps the CRL fresh until ctx ends: it checks shortly after start and then every
+// `every`, refreshing when the CRL in use has less than `within` left.
+func (h *Helper) Maintain(ctx context.Context, every, within time.Duration, logf func(string, ...any)) {
+	check := func() {
+		did, notes, err := h.RefreshIfDue(ctx, within)
+		switch {
+		case err != nil:
+			logf("crl auto-refresh FAILED: %v", err)
+		case did:
+			logf("crl auto-refresh: %s", strings.Join(notes, "; "))
+		}
+	}
+	select {
+	case <-time.After(time.Minute):
+	case <-ctx.Done():
+		return
+	}
+	check()
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			check()
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (h *Helper) refresh(ctx context.Context) Response {
 	more, err := h.publishCRL(ctx, "")
 	if err != nil {

@@ -241,8 +241,12 @@ existing Easy-RSA PKI**, without ever giving the web panel the CA key:
 - Turn it off any time in *Settings → Certificate management*, or undo everything with
   `sudo ovpn-panel -install-rollback`.
 
-Keep an eye on the CRL's expiry: Easy-RSA CRLs are valid for 180 days by default and **OpenVPN
-rejects every client once the CRL expires**. The helper warns about this in its status.
+**CRL renewal is automatic.** Easy-RSA CRLs are valid for 180 days by default, and OpenVPN rejects
+every client once its CRL expires. While certificate management is on, the helper checks every
+6 hours and, when the CRL OpenVPN reads has under 45 days left (or is missing), regenerates it,
+copies it into place and verifies it, after backing up the PKI state. It never touches OpenVPN.
+Results appear in `journalctl -u ovpn-panel-pki`; a failure is logged as `crl auto-refresh FAILED`
+and the panel's status check turns red when under 14 days remain.
 
 ### B. Windows Server
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/cptn73m0/openvpn-panel/internal/easyrsa"
 )
@@ -28,6 +29,8 @@ func runHelper(confPath string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Easy-RSA CRLs last 180 days and OpenVPN rejects everyone once one expires: renew early.
+	go h.Maintain(ctx, 6*time.Hour, 45*24*time.Hour, log.Printf)
 	log.Println("pki-helper listening on", cfg.SocketPath)
 	if err := h.Serve(ctx); err != nil {
 		log.Fatalf("pki-helper: %v", err)

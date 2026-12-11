@@ -321,3 +321,53 @@ func TestLoadConfigFailsClosedWithoutPanelUID(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCRLAutoRefreshOnlyWhenExpiringAndKeepsRevocations(t *testing.T) {
+	h, f := newTestHelper(t)
+	ctx := context.Background()
+	a := h.Handle(ctx, Request{Action: ActionIssue, CN: "alice"})
+	h.Handle(ctx, Request{Action: ActionRevoke, CN: "alice"})
+
+	// fresh CRL (180 days): nothing to do, easyrsa is not even run
+	before := len(f.calls)
+	did, _, err := h.RefreshIfDue(ctx, 45*24*time.Hour)
+	if err != nil || did || len(f.calls) != before {
+		t.Fatalf("a fresh CRL must be left alone: did=%v err=%v", did, err)
+	}
+
+	// replace the CRL in use with one that expires in 10 days
+	short := &x509.RevocationList{Number: big.NewInt(99), ThisUpdate: time.Now().Add(-time.Hour),
+		NextUpdate: time.Now().Add(10 * 24 * time.Hour), RevokedCertificateEntries: f.revoked}
+	der, _ := x509.CreateRevocationList(rand.Reader, short, f.ca, f.caKey)
+	os.WriteFile(h.Cfg.CRLPath, pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), 0o644)
+
+	did, notes, err := h.RefreshIfDue(ctx, 45*24*time.Hour)
+	if err != nil || !did {
+		t.Fatalf("an expiring CRL must be renewed: did=%v err=%v notes=%v", did, err, notes)
+	}
+	crl, _ := readCRL(h.Cfg.CRLPath)
+	if time.Until(crl.NextUpdate) < 100*24*time.Hour {
+		t.Error("the renewed CRL must be valid for long again")
+	}
+	if err := verifyCRL(h.pki("ca.crt"), h.Cfg.CRLPath, a.Serial, time.Now()); err != nil {
+		t.Errorf("the renewed CRL must still list the revoked certificate: %v", err)
+	}
+}
+
+func TestCRLAutoRefreshRepairsAMissingOrExpiredCRL(t *testing.T) {
+	h, _ := newTestHelper(t)
+	os.Remove(h.Cfg.CRLPath)
+	if did, _, err := h.RefreshIfDue(context.Background(), 45*24*time.Hour); err != nil || !did {
+		t.Fatalf("a missing CRL must be recreated: did=%v err=%v", did, err)
+	}
+}
+
+func TestCRLAutoRefreshDoesNothingWhenThePKIIsBroken(t *testing.T) {
+	h, f := newTestHelper(t)
+	os.Remove(h.pki("private", "ca.key"))
+	os.Remove(h.Cfg.CRLPath)
+	before := len(f.calls)
+	if _, _, err := h.RefreshIfDue(context.Background(), 45*24*time.Hour); err == nil || len(f.calls) != before {
+		t.Fatal("must not run easyrsa when pre-flight fails")
+	}
+}
