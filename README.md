@@ -41,7 +41,6 @@ rough for daily use. This project tries to fill that gap.
   download of the panel database; a QR code for two-factor setup.
 - **Audit log tools.** Filter by text, action, result and date, and export to CSV.
 - **Light and dark theme**, a mobile layout, and an update banner on every page.
-- **English and Russian interface.**
 
 ## Quick install
 
@@ -100,4 +99,4 @@ then browse to http://localhost:8080, sign in, and turn on two-factor authentica
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

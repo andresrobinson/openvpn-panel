@@ -1,9 +1,9 @@
 import { reactive, computed } from 'vue'
 
-type Locale = 'en' | 'ru'
+type Locale = 'en'
 
 const state = reactive({
-  locale: (localStorage.getItem('locale') || 'en') as Locale,
+  locale: 'en' as Locale,
   messages: {} as Record<string, string>,
 })
 
@@ -18,7 +18,6 @@ async function loadLocale(locale: Locale) {
 
 function setLocale(locale: Locale) {
   state.locale = locale
-  localStorage.setItem('locale', locale)
   loadLocale(locale)
 }
 

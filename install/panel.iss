@@ -23,7 +23,6 @@ UninstallDisplayName={#MyAppName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
 Source: "..\bin\ovpn-panel.exe"; DestDir: "{app}"; Flags: ignoreversion

@@ -5,7 +5,6 @@ import { useRouter } from 'vue-router'
 import { useI18n } from '../composables/useI18n'
 import { useTheme } from '../composables/useTheme'
 import { useApi } from '../composables/useApi'
-import LanguageSwitcher from './LanguageSwitcher.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -50,7 +49,6 @@ function logout() {
     >
       <div class="p-4 text-lg font-bold text-cyan-400 border-b border-slate-700 flex items-center justify-between">
         OVPN Panel
-        <LanguageSwitcher />
       </div>
       <nav class="flex-1 p-2 space-y-1 overflow-auto">
         <router-link
