@@ -99,8 +99,14 @@ router.beforeEach(async (to, from, next) => {
 
   if (to.meta.requiresSetup) {
     const setup = useSetupStore()
-    await setup.checkStatus()
-    if (!setup.finished) {
+    const st = await setup.checkStatus()
+    if (st === 'unauthorized') {
+      await auth.logout()
+      next('/login')
+      return
+    }
+    // Only an explicit "not finished" from the server leads to setup.
+    if (st === 'ok' && !setup.finished) {
       next('/setup')
       return
     }

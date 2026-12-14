@@ -15,7 +15,9 @@ export const useSetupStore = defineStore('setup', () => {
   const deployDone = ref(false)
   const deployError = ref('')
 
-  async function checkStatus() {
+  // Returns 'ok' only when the server answered. 'unauthorized' means the login
+  // is no longer valid; 'error' means the answer is unknown (do not assume setup).
+  async function checkStatus(): Promise<'ok' | 'unauthorized' | 'error'> {
     try {
       const res = await fetch(`${API_BASE}/setup/status`, {
         headers: { Authorization: `Bearer ${useAuthStore().token}` },
@@ -27,8 +29,11 @@ export const useSetupStore = defineStore('setup', () => {
         pkiMode.value = data.pki?.mode || 'readonly'
         pkiCaPresent.value = !!data.pki?.ca_present
         pkiCanSign.value = !!data.pki?.can_sign
+        return 'ok'
       }
+      if (res.status === 401) return 'unauthorized'
     } catch {}
+    return 'error'
   }
 
   async function setPkiMode(newMode: string, caPassphrase?: string) {

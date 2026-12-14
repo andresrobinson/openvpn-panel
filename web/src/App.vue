@@ -12,8 +12,11 @@ const route = useRoute()
 onMounted(async () => {
   if (auth.isLoggedIn) {
     const setup = useSetupStore()
-    await setup.checkStatus()
-    if (!setup.finished && route.name !== 'Setup') {
+    const st = await setup.checkStatus()
+    if (st === 'unauthorized') {
+      await auth.logout()
+      router.push('/login')
+    } else if (st === 'ok' && !setup.finished && route.name !== 'Setup') {
       router.push('/setup')
     }
   }
