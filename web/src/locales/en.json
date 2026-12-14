@@ -179,7 +179,7 @@
   "update.checking": "Checking...",
   "update.failed": "The check failed.",
   "update.auto": "Check automatically once a day",
-  "update.privacy": "A check is one anonymous request to the release server; nothing about this server is sent. Updates are never installed from the web UI.",
+  "update.privacy": "A check is one anonymous request to the release server; nothing about this server is sent.",
   "server.listen": "OpenVPN port / protocol",
   "server.status_file": "Status file",
   "server.pki": "PKI directory",
@@ -317,5 +317,12 @@
   "appearance.violet": "Violet",
   "appearance.emerald": "Emerald",
   "appearance.amber": "Amber",
-  "appearance.help": "Saved in this browser only."
+  "appearance.help": "Saved in this browser only.",
+  "update.install": "Install update",
+  "update.install_help": "Verifies the download, backs up the panel database and binary, restarts only the panel, and rolls back automatically if the new version does not start. VPN clients stay connected.",
+  "update.installing": "Installing the update… the panel will restart; this page reloads when it is done.",
+  "update.last_failed": "The last attempt failed",
+  "update.done": "Updated to",
+  "update.allow_unsigned": "I accept an update that is verified by checksum only (this build cannot check signatures)",
+  "update.enable_hint": "One-click updates are not enabled on this server. Enable them once from the server shell:"
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -250,5 +251,24 @@ func TestEnableManagedStopsWithoutChangesWhenSelftestFailsOrDeclined(t *testing.
 	}
 	if _, err := os.Stat(env.p(HelperConf)); err == nil {
 		t.Error("declining must change nothing")
+	}
+}
+
+func TestRunUpdateRequestRefusesUnsignedWithoutTick(t *testing.T) {
+	d := t.TempDir()
+	p := update.Paths{Request: filepath.Join(d, "req"), State: filepath.Join(d, "st", "status.json")}
+	if err := p.WriteRequest(update.Request{}); err != nil {
+		t.Fatal(err)
+	}
+	e := Env{Out: io.Discard}
+	if err := RunUpdateRequest(e, p); err == nil {
+		t.Fatal("an unsigned build must not install without the explicit tick")
+	}
+	st, _ := p.ReadStatus()
+	if st == nil || st.State != "failed" || st.Message == "" {
+		t.Fatalf("status not recorded: %+v", st)
+	}
+	if p.Pending() {
+		t.Fatal("the request must be consumed even when refused")
 	}
 }

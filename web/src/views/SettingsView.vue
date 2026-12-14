@@ -151,6 +151,59 @@ async function loadUpdate() {
   try { upd.value = await get('/update/') } catch {}
 }
 
+const inst = ref<any>({ installed: false, pending: false, status: null })
+const instPw = ref('')
+const instUnsigned = ref(false)
+const instMsg = ref('')
+const instBusy = ref(false)
+let instTimer: any = null
+const canInstall = () => upd.value.available || (upd.value.latest && !upd.value.comparable)
+const running = () =>
+  inst.value.pending || (inst.value.status?.state === 'running' && Date.now() - Date.parse(inst.value.status.started) < 20 * 60 * 1000)
+
+async function loadInstall() {
+  try {
+    inst.value = await get('/update/install')
+  } catch {
+    // the panel restarts during an update: keep polling
+  }
+}
+function pollInstall() {
+  if (instTimer) return
+  instTimer = setInterval(async () => {
+    await loadInstall()
+    if (inst.value.status?.state === 'done') {
+      clearInterval(instTimer)
+      instTimer = null
+      setTimeout(() => location.reload(), 2500)
+    } else if (!running()) {
+      clearInterval(instTimer)
+      instTimer = null
+    }
+  }, 2000)
+}
+async function installUpdate() {
+  instMsg.value = ''
+  instBusy.value = true
+  try {
+    const res = await fetch('/api/update/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+      body: JSON.stringify({ password: instPw.value, allow_unsigned: instUnsigned.value }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      instMsg.value = data.error || t('update.failed')
+      return
+    }
+    instPw.value = ''
+    inst.value = { ...inst.value, pending: true, status: null }
+    pollInstall()
+  } finally {
+    instBusy.value = false
+  }
+}
+
 async function checkUpdate() {
   updBusy.value = true
   try { upd.value = await post('/update/check') } catch { upd.value = { ...upd.value, error: t('update.failed') } }
@@ -187,7 +240,7 @@ async function setPki(mode: string) {
   await loadPki()
 }
 
-onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
+onMounted(() => { loadSecurity(); loadUpdate(); loadPki(); loadInstall().then(() => { if (running()) pollInstall() }) })
 </script>
 
 <template>
@@ -360,10 +413,36 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
       </p>
       <p v-else-if="upd.latest && upd.comparable" class="text-xs text-slate-400 mb-3">{{ t('update.up_to_date') }} ({{ upd.latest }})</p>
       <p v-else-if="upd.latest" class="text-xs text-yellow-400 mb-3">{{ t('update.dev_build') }} ({{ upd.latest }})</p>
-      <p v-if="upd.available" class="text-xs text-slate-400 mb-3">
+      <p v-if="upd.available && !inst.installed" class="text-xs text-slate-400 mb-3">
         {{ t('update.how') }} <code class="text-cyan-300">sudo bash install.sh --update</code>
       </p>
       <p v-if="!upd.signed" class="text-xs text-yellow-400 mb-3">{{ t('update.unsigned') }}</p>
+      <div v-if="canInstall()" class="border border-slate-600 rounded p-3 mb-4 space-y-2">
+        <template v-if="inst.installed">
+          <template v-if="running()">
+            <p class="text-xs text-cyan-300">{{ t('update.installing') }}</p>
+          </template>
+          <template v-else>
+            <p v-if="inst.status?.state === 'failed'" class="text-xs text-red-400">{{ t('update.last_failed') }}: {{ inst.status.message }}</p>
+            <p v-else-if="inst.status?.state === 'done'" class="text-xs text-green-400">{{ t('update.done') }} {{ inst.status.to }}</p>
+            <input v-model="instPw" type="password" autocomplete="current-password" :placeholder="t('security.current')"
+              class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none" />
+            <label v-if="!upd.signed" class="flex items-center gap-2 text-xs text-yellow-400">
+              <input type="checkbox" v-model="instUnsigned" class="rounded" /> {{ t('update.allow_unsigned') }}
+            </label>
+            <button @click="installUpdate" :disabled="instBusy || !instPw || (!upd.signed && !instUnsigned)"
+              class="px-4 py-2 rounded bg-green-600 text-white text-sm hover:bg-green-500 disabled:opacity-50 transition-colors">
+              {{ t('update.install') }}
+            </button>
+            <p class="text-[11px] text-slate-500">{{ t('update.install_help') }}</p>
+          </template>
+          <p v-if="instMsg" class="text-xs text-red-400">{{ instMsg }}</p>
+          <pre v-if="inst.status?.log?.length" class="text-[11px] text-slate-400 max-h-40 overflow-auto whitespace-pre-wrap">{{ inst.status.log.join('\n') }}</pre>
+        </template>
+        <p v-else class="text-xs text-slate-400">
+          {{ t('update.enable_hint') }} <code class="text-cyan-300">sudo ovpn-panel -install-updater</code>
+        </p>
+      </div>
       <div class="flex items-center gap-4">
         <button @click="checkUpdate" :disabled="updBusy"
           class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 disabled:opacity-50 transition-colors">

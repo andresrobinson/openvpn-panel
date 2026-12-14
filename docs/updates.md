@@ -4,11 +4,27 @@ Checking for, installing and publishing updates.
 
 ## Updating
 
-The panel can *tell* you a new release exists, but it never installs anything by itself.
+The panel can tell you a new release exists, and (once you enable it) start the install for you.
+The web process itself never replaces its own binary.
 
 - **Check:** *Settings → Updates → Check for updates* (or tick "check automatically once a day").
   A check is one anonymous request to the release server (GitHub); it sends no version, hostname or
   any detail about your server. It is off until you use it. Development builds cannot be compared.
+- **Install from the panel (optional, enable once):** run this on the server one time:
+
+  ```
+  sudo ovpn-panel -install-updater
+  ```
+
+  It installs two small systemd units (`ovpn-panel-update.path` / `.service`). After that,
+  *Settings → Maintenance → Updates* shows an **Install update** button when a newer release exists.
+  It asks for your password again and is recorded in the audit log. Clicking it only drops a request
+  file; the root unit then runs exactly the same verified update as `-install-update` (below) and
+  reports progress back to the page, which reloads when it is done. The request names no file, URL
+  or version, so a compromised web process cannot choose what gets installed. A build without an
+  embedded release key can only install after you tick "accept a checksum-only update". The button
+  installs published GitHub **releases** (a tag `vX.Y.Z`), not the latest source commit; to build from
+  source use `install.sh --update`. Undo with `sudo ovpn-panel -install-rollback`.
 - **Install (deliberate, as root):** re-run the bootstrap with `--update`, which builds the latest
   source and runs the guided update:
 

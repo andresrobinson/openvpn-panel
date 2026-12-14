@@ -53,6 +53,8 @@ func main() {
 	updateFile := flag.String("update-file", "", "install-update: use this binary instead of downloading")
 	updateSHA := flag.String("update-sha256", "", "install-update: expected SHA-256 of -update-file")
 	updateUnsigned := flag.Bool("update-allow-unsigned", false, "install-update: accept a release this build cannot authenticate")
+	installUpdater := flag.Bool("install-updater", false, "install the root update unit that lets Settings start a verified update")
+	updateRun := flag.Bool("update-run-request", false, "run a pending update request (started by the ovpn-panel-update unit)")
 	updateForce := flag.Bool("update-force", false, "install-update: allow reinstalling the same or an older version")
 	assumeYes := flag.Bool("yes", false, "installer: take the recommended answer to every question (never accepts risky defaults)")
 	dbPath := flag.String("db", "panel.db", "path to sqlite database")
@@ -117,6 +119,18 @@ func main() {
 	}
 	if *selftest {
 		runSelftest(*easyrsaPath)
+		return
+	}
+	if *installUpdater {
+		if err := installer.EnableUpdater(installer.NewEnv(*assumeYes)); err != nil {
+			log.Fatalf("installer: %v", err)
+		}
+		return
+	}
+	if *updateRun {
+		if err := installer.RunUpdateRequest(installer.NewEnv(true), update.DefaultPaths); err != nil {
+			log.Fatalf("update: %v", err)
+		}
 		return
 	}
 	if *installManaged {
