@@ -6,6 +6,19 @@ import QrCode from '../components/QrCode.vue'
 
 const { get, put, post } = useApi()
 const { t } = useI18n()
+const tabs = [
+  { id: 'client', label: 'settings.tab_client' },
+  { id: 'certs', label: 'settings.tab_certs' },
+  { id: 'security', label: 'settings.tab_security' },
+  { id: 'maintenance', label: 'settings.tab_maintenance' },
+] as const
+const tab = ref<string>(
+  tabs.some((x) => x.id === location.hash.slice(1)) ? location.hash.slice(1) : 'client',
+)
+function pick(id: string) {
+  tab.value = id
+  history.replaceState(null, '', '#' + id)
+}
 const settings = ref<Record<string, string>>({})
 
 const srv = ref<any>({})
@@ -178,6 +191,15 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
   <div>
     <h1 class="text-xl font-bold mb-6">{{ t('settings.title') }}</h1>
 
+    <div class="flex gap-1 border-b border-slate-700 mb-6 overflow-x-auto" role="tablist">
+      <button v-for="x in tabs" :key="x.id" role="tab" :aria-selected="tab === x.id" @click="pick(x.id)"
+        class="px-4 py-2 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors"
+        :class="tab === x.id ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-slate-400 hover:text-white'">
+        {{ t(x.label) }}
+      </button>
+    </div>
+
+    <div v-show="tab === 'client'" role="tabpanel">
     <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg">
       <h2 class="text-sm font-semibold text-slate-200 mb-1">{{ t('settings.client_title') }}</h2>
       <p class="text-xs text-slate-400 mb-3">{{ t('settings.client_help') }}</p>
@@ -230,8 +252,10 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
         </button>
       </div>
     </div>
+    </div>
 
-    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
+    <div v-show="tab === 'certs'" role="tabpanel">
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg">
       <h2 class="text-sm font-semibold text-slate-200 mb-1">{{ t('pkimgmt.title') }}</h2>
       <p class="text-xs text-slate-400 mb-3">{{ t('pkimgmt.help') }}</p>
       <p class="text-xs mb-3">
@@ -265,35 +289,10 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
         </button>
       </div>
     </div>
-
-    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
-      <h2 class="text-sm font-semibold text-slate-200 mb-4">{{ t('update.title') }}</h2>
-      <p class="text-xs text-slate-400 mb-3">{{ t('update.current') }}: <span class="text-slate-200">{{ upd.current || '?' }}</span></p>
-      <p v-if="upd.error" class="text-xs text-red-400 mb-3">{{ upd.error }}</p>
-      <p v-else-if="upd.available" class="text-xs text-green-400 mb-3">
-        {{ t('update.available') }}: {{ upd.latest }}
-        <a v-if="upd.url" :href="upd.url" target="_blank" rel="noopener noreferrer" class="underline ml-1">{{ t('update.notes') }}</a>
-      </p>
-      <p v-else-if="upd.latest && upd.comparable" class="text-xs text-slate-400 mb-3">{{ t('update.up_to_date') }} ({{ upd.latest }})</p>
-      <p v-else-if="upd.latest" class="text-xs text-yellow-400 mb-3">{{ t('update.dev_build') }} ({{ upd.latest }})</p>
-      <p v-if="upd.available" class="text-xs text-slate-400 mb-3">
-        {{ t('update.how') }} <code class="text-cyan-300">sudo bash install.sh --update</code>
-      </p>
-      <p v-if="!upd.signed" class="text-xs text-yellow-400 mb-3">{{ t('update.unsigned') }}</p>
-      <div class="flex items-center gap-4">
-        <button @click="checkUpdate" :disabled="updBusy"
-          class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 disabled:opacity-50 transition-colors">
-          {{ updBusy ? t('update.checking') : t('update.check') }}
-        </button>
-        <label class="flex items-center gap-2 text-xs text-slate-400">
-          <input type="checkbox" :checked="settings.update_check === 'on'" @change="toggleAutoCheck" class="rounded" />
-          {{ t('update.auto') }}
-        </label>
-      </div>
-      <p class="text-[11px] text-slate-500 mt-3">{{ t('update.privacy') }}</p>
     </div>
 
-    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6">
+    <div v-show="tab === 'security'" role="tabpanel">
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg">
       <h2 class="text-sm font-semibold text-slate-200 mb-4">{{ t('security.title') }}</h2>
       <p v-if="msg" class="text-xs mb-3" :class="msgErr ? 'text-red-400' : 'text-green-400'">{{ msg }}</p>
 
@@ -345,8 +344,37 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
         </template>
       </div>
     </div>
+    </div>
 
-    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-xl mt-6 space-y-3">
+    <div v-show="tab === 'maintenance'" role="tabpanel">
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg">
+      <h2 class="text-sm font-semibold text-slate-200 mb-4">{{ t('update.title') }}</h2>
+      <p class="text-xs text-slate-400 mb-3">{{ t('update.current') }}: <span class="text-slate-200">{{ upd.current || '?' }}</span></p>
+      <p v-if="upd.error" class="text-xs text-red-400 mb-3">{{ upd.error }}</p>
+      <p v-else-if="upd.available" class="text-xs text-green-400 mb-3">
+        {{ t('update.available') }}: {{ upd.latest }}
+        <a v-if="upd.url" :href="upd.url" target="_blank" rel="noopener noreferrer" class="underline ml-1">{{ t('update.notes') }}</a>
+      </p>
+      <p v-else-if="upd.latest && upd.comparable" class="text-xs text-slate-400 mb-3">{{ t('update.up_to_date') }} ({{ upd.latest }})</p>
+      <p v-else-if="upd.latest" class="text-xs text-yellow-400 mb-3">{{ t('update.dev_build') }} ({{ upd.latest }})</p>
+      <p v-if="upd.available" class="text-xs text-slate-400 mb-3">
+        {{ t('update.how') }} <code class="text-cyan-300">sudo bash install.sh --update</code>
+      </p>
+      <p v-if="!upd.signed" class="text-xs text-yellow-400 mb-3">{{ t('update.unsigned') }}</p>
+      <div class="flex items-center gap-4">
+        <button @click="checkUpdate" :disabled="updBusy"
+          class="px-4 py-2 rounded bg-cyan-600 text-white text-sm hover:bg-cyan-500 disabled:opacity-50 transition-colors">
+          {{ updBusy ? t('update.checking') : t('update.check') }}
+        </button>
+        <label class="flex items-center gap-2 text-xs text-slate-400">
+          <input type="checkbox" :checked="settings.update_check === 'on'" @change="toggleAutoCheck" class="rounded" />
+          {{ t('update.auto') }}
+        </label>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-3">{{ t('update.privacy') }}</p>
+    </div>
+
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg mt-6 space-y-3">
       <h2 class="text-sm font-semibold text-slate-300">{{ t('backup.title') }}</h2>
       <p class="text-xs text-slate-400">{{ t('backup.help') }}</p>
       <input v-model="bkPw" type="password" autocomplete="current-password" :placeholder="t('security.current')"
@@ -355,6 +383,7 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
         {{ t('backup.download') }}
       </button>
       <p v-if="bkMsg" class="text-xs" :class="bkErr ? 'text-red-400' : 'text-green-400'">{{ bkMsg }}</p>
+    </div>
     </div>
   </div>
 </template>

@@ -302,5 +302,9 @@
   "users.renew_confirm": "Renew {name}? A new certificate is issued under a dated name, the old one is revoked and its user disabled. The person needs the new .ovpn.",
   "users.renewed_as": "New certificate issued as {name}; download its .ovpn from the Users list.",
   "users.show_replaced": "Show {n} replaced (renewed)",
-  "health.not_detected": "not detected here"
+  "health.not_detected": "not detected here",
+  "settings.tab_client": "Client",
+  "settings.tab_certs": "Certificates",
+  "settings.tab_security": "Security",
+  "settings.tab_maintenance": "Maintenance"
 }
