@@ -51,3 +51,23 @@ html.light .bg-yellow-700, html.light .hover\:bg-yellow-700:hover { color: #fff;
 html.light .text-green-400 { color: #15803d; }
 html.light .text-slate-100 { color: #1e293b; }
 html.light .placeholder-slate-500::placeholder, html.light input::placeholder { color: #94a3b8; }
+
+/* Accent colors: remap the cyan utility classes through variables. */
+html[data-accent="blue"] { --a300:#93c5fd; --a400:#60a5fa; --a500:#3b82f6; --a600:#2563eb; --a700:#1d4ed8; --a900:#1e3a8a; --a800:#1e40af; --atext:#1d4ed8; --atint:#eff6ff; --aborder:#93c5fd; }
+html[data-accent="violet"] { --a300:#c4b5fd; --a400:#a78bfa; --a500:#8b5cf6; --a600:#7c3aed; --a700:#6d28d9; --a900:#4c1d95; --a800:#5b21b6; --atext:#6d28d9; --atint:#f5f3ff; --aborder:#c4b5fd; }
+html[data-accent="emerald"] { --a300:#6ee7b7; --a400:#34d399; --a500:#10b981; --a600:#059669; --a700:#047857; --a900:#064e3b; --a800:#065f46; --atext:#047857; --atint:#ecfdf5; --aborder:#6ee7b7; }
+html[data-accent="amber"] { --a300:#fcd34d; --a400:#fbbf24; --a500:#f59e0b; --a600:#d97706; --a700:#b45309; --a900:#78350f; --a800:#92400e; --atext:#92400e; --atint:#fffbeb; --aborder:#fcd34d; }
+html[data-accent] .bg-cyan-500, html[data-accent] .hover\:bg-cyan-500:hover { background-color: var(--a500); }
+html[data-accent] .bg-cyan-600, html[data-accent] .hover\:bg-cyan-600:hover { background-color: var(--a600); }
+html[data-accent] .bg-cyan-700, html[data-accent] .hover\:bg-cyan-700:hover { background-color: var(--a700); }
+html[data-accent] .bg-cyan-900 { background-color: var(--a900); }
+html[data-accent] .bg-cyan-900\/20 { background-color: color-mix(in srgb, var(--a900) 20%, transparent); }
+html[data-accent] .bg-cyan-900\/60 { background-color: color-mix(in srgb, var(--a900) 60%, transparent); }
+html[data-accent] .border-cyan-500, html[data-accent] .focus\:border-cyan-500:focus { border-color: var(--a500); }
+html[data-accent] .border-cyan-800 { border-color: var(--a800); }
+html[data-accent] .text-cyan-100, html[data-accent] .text-cyan-200, html[data-accent] .text-cyan-300, html[data-accent] .hover\:text-cyan-300:hover { color: var(--a300); }
+html[data-accent] .text-cyan-400, html[data-accent] .hover\:text-cyan-400:hover { color: var(--a400); }
+html.light[data-accent] .text-cyan-100, html.light[data-accent] .text-cyan-200, html.light[data-accent] .text-cyan-300, html.light[data-accent] .text-cyan-400,
+html.light[data-accent] .hover\:text-cyan-300:hover, html.light[data-accent] .hover\:text-cyan-400:hover { color: var(--atext); }
+html.light[data-accent] .bg-cyan-900\/20, html.light[data-accent] .bg-cyan-900\/60 { background-color: var(--atint); }
+html.light[data-accent] .border-cyan-800 { border-color: var(--aborder); }

@@ -3,14 +3,17 @@ import { ref, onMounted } from 'vue'
 import { useApi } from '../composables/useApi'
 import { useI18n } from '../composables/useI18n'
 import QrCode from '../components/QrCode.vue'
+import { useTheme, accents, accentColors } from '../composables/useTheme'
 
 const { get, put, post } = useApi()
 const { t } = useI18n()
+const { theme, accent, setTheme, setAccent } = useTheme()
 const tabs = [
   { id: 'client', label: 'settings.tab_client' },
   { id: 'certs', label: 'settings.tab_certs' },
   { id: 'security', label: 'settings.tab_security' },
   { id: 'maintenance', label: 'settings.tab_maintenance' },
+  { id: 'appearance', label: 'settings.tab_appearance' },
 ] as const
 const tab = ref<string>(
   tabs.some((x) => x.id === location.hash.slice(1)) ? location.hash.slice(1) : 'client',
@@ -384,6 +387,31 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki() })
       </button>
       <p v-if="bkMsg" class="text-xs" :class="bkErr ? 'text-red-400' : 'text-green-400'">{{ bkMsg }}</p>
     </div>
+    </div>
+
+    <div v-show="tab === 'appearance'" role="tabpanel">
+      <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-lg space-y-5">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200 mb-2">{{ t('appearance.mode') }}</h2>
+          <div class="flex gap-2">
+            <button v-for="m in (['dark', 'light'] as const)" :key="m" @click="setTheme(m)"
+              class="px-4 py-2 rounded text-sm border transition-colors"
+              :class="theme === m ? 'border-cyan-500 text-cyan-400' : 'border-slate-600 text-slate-400 hover:text-white'">
+              {{ t('appearance.' + m) }}
+            </button>
+          </div>
+        </div>
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200 mb-2">{{ t('appearance.accent') }}</h2>
+          <div class="flex gap-3">
+            <button v-for="a in accents" :key="a" @click="setAccent(a)" :title="t('appearance.' + a)" :aria-label="t('appearance.' + a)"
+              class="w-9 h-9 rounded-full border-2 transition-transform hover:scale-110"
+              :style="{ background: accentColors[a] }"
+              :class="accent === a ? 'border-white ring-2 ring-slate-500' : 'border-transparent'"></button>
+          </div>
+          <p class="text-xs text-slate-400 mt-3">{{ t('appearance.help') }}</p>
+        </div>
+      </div>
     </div>
   </div>
 </template>

@@ -306,5 +306,16 @@
   "settings.tab_client": "Client",
   "settings.tab_certs": "Certificates",
   "settings.tab_security": "Security",
-  "settings.tab_maintenance": "Maintenance"
+  "settings.tab_maintenance": "Maintenance",
+  "settings.tab_appearance": "Appearance",
+  "appearance.mode": "Mode",
+  "appearance.dark": "Dark",
+  "appearance.light": "Light",
+  "appearance.accent": "Accent color",
+  "appearance.cyan": "Cyan",
+  "appearance.blue": "Blue",
+  "appearance.violet": "Violet",
+  "appearance.emerald": "Emerald",
+  "appearance.amber": "Amber",
+  "appearance.help": "Saved in this browser only."
 }
