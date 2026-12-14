@@ -10,6 +10,7 @@ const { t } = useI18n()
 const { theme, accent, setTheme, setAccent } = useTheme()
 const tabs = [
   { id: 'client', label: 'settings.tab_client' },
+  { id: 'ipv6', label: 'settings.tab_ipv6' },
   { id: 'certs', label: 'settings.tab_certs' },
   { id: 'security', label: 'settings.tab_security' },
   { id: 'maintenance', label: 'settings.tab_maintenance' },
@@ -54,6 +55,27 @@ async function save() {
     if (v !== undefined && v !== '') body[k] = String(v)
   }
   await put('/settings/', body)
+}
+
+// --- IPv6 handling: read-only findings and lines to paste ------------------------
+const v6 = () => srv.value.ipv6 || {}
+const v6Msg = ref('')
+const copied = ref(-1)
+
+async function setIpv6Policy(ev: Event) {
+  const policy = (ev.target as HTMLSelectElement).value
+  v6Msg.value = ''
+  await put('/settings/', { ipv6_policy: policy })
+  try { srv.value = await get('/server/info') } catch {}
+  v6Msg.value = t('ipv6.saved')
+}
+
+async function copyLines(lines: string[], i: number) {
+  try {
+    await navigator.clipboard.writeText(lines.join('\n') + '\n')
+    copied.value = i
+    setTimeout(() => { if (copied.value === i) copied.value = -1 }, 1500)
+  } catch {}
 }
 
 // --- account security: password and two-factor ---------------------------------
@@ -306,6 +328,61 @@ onMounted(() => { loadSecurity(); loadUpdate(); loadPki(); loadInstall().then(()
         >
           {{ t('settings.save') }}
         </button>
+      </div>
+    </div>
+    </div>
+
+    <div v-show="tab === 'ipv6'" role="tabpanel">
+    <div class="bg-slate-800 rounded-lg border border-slate-700 p-6 max-w-2xl space-y-4">
+      <div>
+        <h2 class="text-sm font-semibold text-slate-200 mb-1">{{ t('ipv6.title') }}</h2>
+        <p class="text-xs text-slate-400">{{ t('ipv6.help') }}</p>
+      </div>
+
+      <p class="text-xs">
+        {{ t('ipv6.state') }}:
+        <span class="px-2 py-0.5 rounded"
+          :class="['tunneled', 'blocked'].includes(v6().state?.value) ? 'bg-green-900 text-green-300'
+            : v6().state?.value === 'unknown' ? 'bg-slate-700 text-slate-200' : 'bg-yellow-900 text-yellow-300'">
+          {{ t('ipv6.state_' + (v6().state?.value || 'unknown')) }}
+        </span>
+      </p>
+      <p v-if="v6().state?.value && v6().state?.confirmed === false" class="text-xs text-slate-400">{{ t('ipv6.unverified') }}</p>
+
+      <div v-if="v6().problems?.length">
+        <p class="text-xs text-slate-400 mb-1">{{ t('ipv6.problems') }}</p>
+        <ul class="text-xs text-yellow-400 list-disc ml-5 space-y-1">
+          <li v-for="p in v6().problems" :key="p">{{ p }}</li>
+        </ul>
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">{{ t('ipv6.policy') }}</label>
+        <select :value="v6().policy || 'auto'" @change="setIpv6Policy"
+          class="w-full px-3 py-2 rounded bg-slate-700 border border-slate-600 text-white text-sm focus:border-cyan-500 focus:outline-none">
+          <option value="auto">{{ t('ipv6.policy_auto') }}</option>
+          <option value="tunnel">{{ t('ipv6.policy_tunnel') }}</option>
+          <option value="block">{{ t('ipv6.policy_block') }}</option>
+        </select>
+        <p v-if="v6Msg" class="text-xs text-green-400 mt-1">{{ v6Msg }}</p>
+      </div>
+
+      <div>
+        <h3 class="text-xs font-semibold text-slate-300 mb-2">{{ t('ipv6.fix_title') }}</h3>
+        <p v-if="!v6().advice?.length" class="text-xs text-slate-400">{{ t('ipv6.nothing') }}</p>
+        <div v-for="(a, i) in v6().advice" :key="i" class="border border-slate-600 rounded p-3 mb-3 space-y-2">
+          <p class="text-xs text-slate-200 font-semibold">{{ a.title }}</p>
+          <p class="text-[11px] text-slate-400">
+            {{ t('ipv6.where') }}: <code class="text-cyan-300">{{ a.where === 'shell' ? 'shell (root)' : a.where }}</code>
+          </p>
+          <pre class="rounded bg-slate-900 p-2 text-[11px] text-cyan-300 overflow-auto whitespace-pre-wrap break-all">{{ a.lines.join('\n') }}</pre>
+          <p v-if="a.note" class="text-[11px] text-slate-500">{{ a.note }}</p>
+          <button @click="copyLines(a.lines, i)"
+            class="px-3 py-1 rounded bg-slate-600 text-white text-xs hover:bg-slate-500 transition-colors">
+            {{ copied === i ? t('ipv6.copied') : t('ipv6.copy') }}
+          </button>
+        </div>
+        <p v-if="v6().advice?.length" class="text-[11px] text-slate-500">{{ t('ipv6.after') }}</p>
       </div>
     </div>
     </div>

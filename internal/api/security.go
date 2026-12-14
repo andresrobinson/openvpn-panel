@@ -187,4 +187,5 @@ var settingsAllowed = map[string]*regexp.Regexp{
 	"easyrsa_pki_dir":  regexp.MustCompile(`^[^\x00-\x1f]{0,300}$`),
 	"server_cert_name": regexp.MustCompile(`^[A-Za-z0-9._@-]{0,64}$`),
 	"update_check":     regexp.MustCompile(`^(on|off)$`),
+	"ipv6_policy":      regexp.MustCompile(`^(auto|tunnel|block)$`),
 }

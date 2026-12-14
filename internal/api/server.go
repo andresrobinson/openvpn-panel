@@ -51,6 +51,7 @@ func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr, version st
 		if a.MgmtAddr != "" {
 			info["management"] = a.MgmtAddr
 		}
+		info["ipv6"] = a.ipv6Info(d)
 		c.JSON(http.StatusOK, info)
 	})
 
@@ -61,6 +62,31 @@ func SetupServerRoutes(r *gin.RouterGroup, store *db.Store, mgmtAddr, version st
 	}
 	r.POST("/reload", notSupported)
 	r.POST("/restart", notSupported)
+}
+
+// ipv6Info is the IPv6 detection result plus ready-to-paste fixes for the chosen policy. The
+// panel never applies them: it does not edit OpenVPN's config or restart the service.
+func (a *ServerAPI) ipv6Info(d detect.Report) gin.H {
+	policy, _ := a.Store.SettingsGet("ipv6_policy")
+	if policy == "" {
+		policy = detect.IPv6PolicyAuto
+	}
+	advice := detect.IPv6Advice(d.IPv6, d.Config.Path, policy)
+	if advice == nil {
+		advice = []detect.Advice{}
+	}
+	problems := d.IPv6.Problems
+	if problems == nil {
+		problems = []string{}
+	}
+	return gin.H{
+		"state":    d.IPv6.State,
+		"problems": problems,
+		"details":  d.IPv6,
+		"policy":   policy,
+		"resolved": detect.ResolvePolicy(policy, d.IPv6),
+		"advice":   advice,
+	}
 }
 
 func orDash(s string) string {

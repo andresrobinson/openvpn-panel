@@ -89,6 +89,7 @@ type Report struct {
 	Config   ServerConfig `json:"config"`
 	PKI      PKI          `json:"pki"`
 	UFW      UFWInfo      `json:"ufw"`
+	IPv6     IPv6Info     `json:"ipv6"`
 	Warnings []string     `json:"warnings"`
 	// Unconfirmed lists what could not be verified and needs a person to confirm.
 	Unconfirmed []string `json:"unconfirmed"`
@@ -131,6 +132,7 @@ func Run(opts Options) Report {
 	r.OS = detectOS(&opts)
 	detectService(&opts, &r)
 	detectConfig(&opts, &r)
+	detectIPv6(&opts, &r)
 	detectVersion(&opts, &r)
 	detectPKI(&opts, &r)
 	detectUFW(&opts, &r)
@@ -379,6 +381,10 @@ func (r *Report) finish() {
 	add("CRL in use", r.Config.CRLVerify)
 	add("PKI tool", r.PKI.Tool)
 	add("PKI directory", r.PKI.Dir)
+	if r.IPv6.State.Value != "" && r.IPv6.State.Value != IPv6Unknown {
+		add("IPv6 host readiness", r.IPv6.State)
+	}
+	r.Warnings = append(r.Warnings, r.IPv6.Problems...)
 
 	if r.Config.StatusFile.Value == "" {
 		r.Warnings = append(r.Warnings, "No status file configured: the panel cannot show live connections.")
